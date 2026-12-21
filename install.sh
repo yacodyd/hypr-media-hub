@@ -175,6 +175,7 @@ if command -v gnome-shell &>/dev/null; then
 }
 EOF
     cat <<EOF > "$EXT_DIR/extension.js"
+import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
@@ -183,9 +184,9 @@ export default class HyprMediaHubOnTop extends Extension {
         if (!win) return;
         const t = win.get_title() || '';
         if (t === 'Media Hub' || t === 'Hub Settings' || t === 'Stats HUD') {
-            Meta.later_add(Meta.LaterType.BEFORE_REDRAW, () => {
+            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
                 try { win.make_above(); win.stick(); } catch (e) {}
-                return false;
+                return GLib.SOURCE_REMOVE;
             });
         }
     }
@@ -194,10 +195,6 @@ export default class HyprMediaHubOnTop extends Extension {
         win._hmhWatched = true;
         this._promote(win);
         win.connect('notify::title', () => this._promote(win));
-        const actor = win.get_compositor_private();
-        if (actor) {
-            actor.connect('first-frame', () => this._promote(win));
-        }
     }
     enable() {
         for (const actor of global.get_window_actors()) {
