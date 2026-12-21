@@ -929,11 +929,11 @@ class Hub(Adw.Application):
                     subprocess.run(["git", "remote", "set-url", "origin", repo_url], cwd=share_dir, env=git_env, stderr=subprocess.DEVNULL, timeout=3)
                     local_rev = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=share_dir, env=git_env, text=True, timeout=3).strip()
                     subprocess.run(["git", "-c", "http.version=HTTP/1.1", "fetch", "--depth=1", "origin", "main"], cwd=share_dir, env=git_env, check=True, timeout=10, stderr=subprocess.DEVNULL)
-                    remote_rev = subprocess.check_output(["git", "rev-parse", "origin/main"], cwd=share_dir, env=git_env, text=True, timeout=3).strip()
+                    remote_rev = subprocess.check_output(["git", "rev-parse", "FETCH_HEAD"], cwd=share_dir, env=git_env, text=True, timeout=3).strip()
                     if local_rev == remote_rev:
                         status = "latest"
                     else:
-                        subprocess.run(["git", "reset", "--hard", "origin/main"], cwd=share_dir, env=git_env, check=True, timeout=5, stderr=subprocess.DEVNULL)
+                        subprocess.run(["git", "reset", "--hard", "FETCH_HEAD"], cwd=share_dir, env=git_env, check=True, timeout=5, stderr=subprocess.DEVNULL)
                         status = "updated"
 
                 if status == "updated":
