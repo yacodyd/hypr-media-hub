@@ -21,42 +21,67 @@ pkg_install() {
         sudo apk add "$@"
     else
         echo "Please install manually: $*"
+        return 1
     fi
 }
 
 install_core() {
     if command -v pacman &>/dev/null; then
-        sudo pacman -S --needed python python-gobject python-cairo gtk4 libadwaita gtk4-layer-shell gpu-screen-recorder libnotify
+        sudo pacman -S --needed python python-gobject python-cairo gtk4 libadwaita gtk4-layer-shell libnotify
     elif command -v dnf &>/dev/null; then
-        sudo dnf install -y python3 python3-gobject python3-cairo gtk4 libadwaita gtk4-layer-shell libnotify flatpak
-        sudo dnf install -y gpu-screen-recorder 2>/dev/null || {
-            flatpak remote-add --if-not-exists flathub https://flathub.org
-            flatpak install -y flathub com.dec05eba.gpu_screen_recorder
-        }
+        sudo dnf install -y python3 python3-gobject python3-cairo gtk4 libadwaita gtk4-layer-shell libnotify
     elif command -v apt &>/dev/null; then
         sudo apt update
         sudo apt install -y python3 python3-gi python3-cairo gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-gtk4layershell-1.0 libnotify-bin
-        sudo apt install -y gpu-screen-recorder 2>/dev/null || {
-            sudo apt install -y flatpak
-            flatpak remote-add --if-not-exists flathub https://flathub.org
-            flatpak install -y flathub com.dec05eba.gpu_screen_recorder
-        }
     elif command -v zypper &>/dev/null; then
-        sudo zypper install -y python3 python3-gobject python3-cairo gtk4 libadwaita gtk4-layer-shell gpu-screen-recorder libnotify-tools
+        sudo zypper install -y python3 python3-gobject python3-cairo gtk4 libadwaita gtk4-layer-shell libnotify-tools
     elif command -v xbps-install &>/dev/null; then
-        sudo xbps-install -Sy python3 python3-gobject python3-cairo gtk4 libadwaita gtk4-layer-shell gpu-screen-recorder libnotify
+        sudo xbps-install -Sy python3 python3-gobject python3-cairo gtk4 libadwaita gtk4-layer-shell libnotify
     elif command -v apk &>/dev/null; then
         sudo apk add python3 py3-gobject3 py3-cairo gtk4.0 libadwaita gtk4-layer-shell libnotify
     elif [ -f /etc/NIXOS ]; then
-        echo "NixOS detected! Add: pkgs.python3Packages.pygobject3 pkgs.python3Packages.pycairo pkgs.gtk4 pkgs.libadwaita pkgs.gtk4-layer-shell pkgs.gpu-screen-recorder pkgs.libnotify"
+        echo "NixOS detected! Add: pkgs.python3Packages.pygobject3 pkgs.python3Packages.pycairo pkgs.gtk4 pkgs.libadwaita pkgs.gtk4-layer-shell pkgs.libnotify"
     else
-        echo "Please install: python3, PyGObject, pycairo, gtk4, libadwaita, gtk4-layer-shell, gpu-screen-recorder, libnotify"
+        echo "Unsupported package manager. Install python3, PyGObject, pycairo, gtk4, libadwaita, and libnotify manually."
+        exit 1
+    fi
+}
+
+verify_core() {
+    if ! command -v python3 &>/dev/null; then
+        echo "ERROR: Essential dependency python3 is missing. Installation aborted."
+        exit 1
+    fi
+    if ! python3 -c "import cairo, gi; gi.require_version('Gtk', '4.0'); gi.require_version('Adw', '1'); from gi.repository import Gtk, Adw" 2>/dev/null; then
+        echo "ERROR: Essential GTK4 / Libadwaita / PyCairo Python bindings are missing. Installation aborted."
+        exit 1
     fi
 }
 
 install_optional() {
     echo ""
-    echo "Optional Feature Packages (pick only what you want):"
+    echo "Recommended Feature Packages (you can also install any skipped ones later from Settings):"
+
+    read -r -p "  • Install gpu-screen-recorder (instant replay clips & screen recording)? [Y/n]: " ans_gsr
+    if [[ ! "$ans_gsr" =~ ^[Nn]$ ]]; then
+        if command -v pacman &>/dev/null || command -v zypper &>/dev/null || command -v xbps-install &>/dev/null; then
+            pkg_install gpu-screen-recorder
+        elif command -v dnf &>/dev/null; then
+            sudo dnf install -y gpu-screen-recorder 2>/dev/null || {
+                sudo dnf install -y flatpak
+                flatpak remote-add --if-not-exists flathub https://flathub.org
+                flatpak install -y flathub com.dec05eba.gpu_screen_recorder
+            }
+        elif command -v apt &>/dev/null; then
+            sudo apt install -y gpu-screen-recorder 2>/dev/null || {
+                sudo apt install -y flatpak
+                flatpak remote-add --if-not-exists flathub https://flathub.org
+                flatpak install -y flathub com.dec05eba.gpu_screen_recorder
+            }
+        else
+            pkg_install gpu-screen-recorder
+        fi
+    fi
 
     read -r -p "  • Install MangoHud (live in-game FPS in Stats HUD)? [Y/n]: " ans_mango
     if [[ ! "$ans_mango" =~ ^[Nn]$ ]]; then
@@ -102,9 +127,16 @@ EOF
 }
 
 if [[ "$1" != "--update" ]]; then
-    read -r -p "1) Install required core dependencies (GTK4, pycairo, gtk4-layer-shell, gpu-screen-recorder)? [Y/n]: " req_ans
-    [[ ! "$req_ans" =~ ^[Nn]$ ]] && install_core
+    read -r -p "1) Install essential core dependencies (Python3, GTK4, Libadwaita, PyCairo, layer-shell)? [Y/n]: " req_ans
+    if [[ "$req_ans" =~ ^[Nn]$ ]]; then
+        echo "ERROR: Essential dependencies are required to run Hypr Media Hub. Installation cancelled."
+        exit 1
+    fi
+    install_core
+    verify_core
     install_optional
+else
+    verify_core
 fi
 
 echo ""
@@ -119,11 +151,6 @@ install -m 644 share/hypr-media-hub.desktop ~/.local/share/applications/hypr-med
 [ -f /usr/share/icons/hicolor/index.theme ] && [ ! -f ~/.local/share/icons/hicolor/index.theme ] && cp /usr/share/icons/hicolor/index.theme ~/.local/share/icons/hicolor/index.theme || true
 [ -d .git ] && rm -rf ~/.local/share/hypr-media-hub/.git && cp -r .git ~/.local/share/hypr-media-hub/ && install -m 755 install.sh ~/.local/share/hypr-media-hub/ && cp -r bin share ~/.local/share/hypr-media-hub/
 update-desktop-database ~/.local/share/applications 2>/dev/null || true
-
-command -v python3 &>/dev/null || echo "WARNING: python3 not found in PATH."
-if ! command -v gpu-screen-recorder &>/dev/null && ! flatpak info com.dec05eba.gpu_screen_recorder &>/dev/null; then
-    echo "WARNING: gpu-screen-recorder not found (install via package manager or Flatpak)."
-fi
 
 if [ -n "$HYPRLAND_INSTANCE_SIGNATURE" ] || [ -f ~/.config/hypr/hyprland.conf ]; then
     mkdir -p ~/.config/hypr

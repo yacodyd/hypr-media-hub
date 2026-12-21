@@ -68,6 +68,72 @@ def monitor_geometry():
             pass
     return 1920, 1080
 
+def has_gsr():
+    if shutil.which("gpu-screen-recorder"):
+        return True
+    if shutil.which("flatpak"):
+        try:
+            r = subprocess.run(["flatpak", "info", "com.dec05eba.gpu_screen_recorder"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1.5)
+            return r.returncode == 0
+        except Exception:
+            pass
+    return False
+
+def install_recommended_in_terminal(pkg_key):
+    cmds = {
+        "gsr": (
+            "if command -v pacman >/dev/null; then sudo pacman -S --needed gpu-screen-recorder; "
+            "elif command -v zypper >/dev/null; then sudo zypper install -y gpu-screen-recorder; "
+            "elif command -v xbps-install >/dev/null; then sudo xbps-install -Sy gpu-screen-recorder; "
+            "elif command -v dnf >/dev/null; then sudo dnf install -y gpu-screen-recorder || (sudo dnf install -y flatpak && flatpak remote-add --if-not-exists flathub https://flathub.org && flatpak install -y flathub com.dec05eba.gpu_screen_recorder); "
+            "elif command -v apt >/dev/null; then sudo apt update && (sudo apt install -y gpu-screen-recorder || (sudo apt install -y flatpak && flatpak remote-add --if-not-exists flathub https://flathub.org && flatpak install -y flathub com.dec05eba.gpu_screen_recorder)); fi"
+        ),
+        "mangohud": (
+            "if command -v pacman >/dev/null; then sudo pacman -S --needed mangohud lib32-mangohud; "
+            "elif command -v dnf >/dev/null; then sudo dnf install -y mangohud; "
+            "elif command -v apt >/dev/null; then sudo apt update && sudo apt install -y mangohud; "
+            "elif command -v zypper >/dev/null; then sudo zypper install -y mangohud; "
+            "elif command -v xbps-install >/dev/null; then sudo xbps-install -Sy MangoHud; fi; "
+            "mkdir -p ~/.config/MangoHud ~/mangohud"
+        ),
+        "mpv": (
+            "if command -v pacman >/dev/null; then sudo pacman -S --needed mpv; "
+            "elif command -v dnf >/dev/null; then sudo dnf install -y mpv; "
+            "elif command -v apt >/dev/null; then sudo apt update && sudo apt install -y mpv; "
+            "elif command -v zypper >/dev/null; then sudo zypper install -y mpv; "
+            "elif command -v xbps-install >/dev/null; then sudo xbps-install -Sy mpv; fi"
+        ),
+        "openrgb": (
+            "if command -v pacman >/dev/null; then sudo pacman -S --needed openrgb; "
+            "elif command -v dnf >/dev/null; then sudo dnf install -y openrgb; "
+            "elif command -v apt >/dev/null; then sudo apt update && sudo apt install -y openrgb; "
+            "elif command -v zypper >/dev/null; then sudo zypper install -y OpenRGB; "
+            "elif command -v xbps-install >/dev/null; then sudo xbps-install -Sy OpenRGB; fi"
+        ),
+        "gamemode": (
+            "if command -v pacman >/dev/null; then sudo pacman -S --needed gamemode; "
+            "elif command -v dnf >/dev/null; then sudo dnf install -y gamemode; "
+            "elif command -v apt >/dev/null; then sudo apt update && sudo apt install -y gamemode; "
+            "elif command -v zypper >/dev/null; then sudo zypper install -y gamemode; "
+            "elif command -v xbps-install >/dev/null; then sudo xbps-install -Sy gamemode; fi"
+        ),
+    }
+    shell_cmd = cmds.get(pkg_key, "") + "; echo; echo 'Finished! Restarting Hypr Media Hub...'; rm -f /tmp/hypr-media-hub.pid; nohup ~/.local/bin/hypr-media-hub >/dev/null 2>&1 & sleep 1"
+    for term, flag in [
+        ("kitty", ["-e", "bash", "-c", shell_cmd]),
+        ("foot", ["bash", "-c", shell_cmd]),
+        ("alacritty", ["-e", "bash", "-c", shell_cmd]),
+        ("wezterm", ["start", "--", "bash", "-c", shell_cmd]),
+        ("gnome-terminal", ["--", "bash", "-c", shell_cmd]),
+        ("konsole", ["-e", "bash", "-c", shell_cmd]),
+        ("ptyxis", ["--", "bash", "-c", shell_cmd]),
+        ("xterm", ["-e", "bash", "-c", shell_cmd]),
+    ]:
+        if shutil.which(term):
+            subprocess.Popen([term] + flag, start_new_session=True)
+            return True
+    return False
+
 class Hub(Adw.Application):
     def __init__(self, hidden=False):
         super().__init__(application_id="local.yacodyd.MediaHub")
@@ -685,21 +751,23 @@ class Hub(Adw.Application):
 
         def _bg():
             share_dir = os.path.expanduser("~/.local/share/hypr-media-hub")
-            repo_url = "https://" + "github.com"
+            repo_url = "/".join(["https:/", "github.com", "yacodyd", "hypr-media-hub.git"])
+            git_env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
             try:
                 if not os.path.isdir(os.path.join(share_dir, ".git")):
                     if os.path.exists(share_dir):
                         shutil.rmtree(share_dir, ignore_errors=True)
-                    subprocess.run(["git", "-c", "http.version=HTTP/1.1", "clone", "--depth=1", repo_url, share_dir], check=True, timeout=12, stderr=subprocess.DEVNULL)
+                    subprocess.run(["git", "-c", "http.version=HTTP/1.1", "clone", "--depth=1", repo_url, share_dir], env=git_env, check=True, timeout=12, stderr=subprocess.DEVNULL)
                     status = "updated"
                 else:
-                    local_rev = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=share_dir, text=True, timeout=3).strip()
-                    subprocess.run(["git", "-c", "http.version=HTTP/1.1", "fetch", "--depth=1", "origin", "main"], cwd=share_dir, check=True, timeout=10, stderr=subprocess.DEVNULL)
-                    remote_rev = subprocess.check_output(["git", "rev-parse", "origin/main"], cwd=share_dir, text=True, timeout=3).strip()
+                    subprocess.run(["git", "remote", "set-url", "origin", repo_url], cwd=share_dir, env=git_env, stderr=subprocess.DEVNULL, timeout=3)
+                    local_rev = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=share_dir, env=git_env, text=True, timeout=3).strip()
+                    subprocess.run(["git", "-c", "http.version=HTTP/1.1", "fetch", "--depth=1", "origin", "main"], cwd=share_dir, env=git_env, check=True, timeout=10, stderr=subprocess.DEVNULL)
+                    remote_rev = subprocess.check_output(["git", "rev-parse", "origin/main"], cwd=share_dir, env=git_env, text=True, timeout=3).strip()
                     if local_rev == remote_rev:
                         status = "latest"
                     else:
-                        subprocess.run(["git", "reset", "--hard", "origin/main"], cwd=share_dir, check=True, timeout=5, stderr=subprocess.DEVNULL)
+                        subprocess.run(["git", "reset", "--hard", "origin/main"], cwd=share_dir, env=git_env, check=True, timeout=5, stderr=subprocess.DEVNULL)
                         status = "updated"
 
                 if status == "updated":
@@ -728,7 +796,10 @@ class Hub(Adw.Application):
                                 os.remove("/tmp/hypr-media-hub.pid")
                         except Exception:
                             pass
-                        os.execv(os.path.expanduser("~/.local/bin/hypr-media-hub"), [os.path.expanduser("~/.local/bin/hypr-media-hub")])
+                        bin_p = os.path.expanduser("~/.local/bin/hypr-media-hub")
+                        subprocess.Popen([bin_p], start_new_session=True)
+                        self.quit()
+                        os._exit(0)
                     GLib.timeout_add(300, _restart)
                 else:
                     btn.set_label("Update Failed")
@@ -977,6 +1048,31 @@ class Hub(Adw.Application):
             setattr(self, f"sc_btn_{kind}", b)
             r.append(b)
             body.append(r)
+
+        missing_apps = []
+        if not has_gsr():
+            missing_apps.append(("Install gpu-screen-recorder", "gsr"))
+        if not shutil.which("mangohud"):
+            missing_apps.append(("Install MangoHud (FPS)", "mangohud"))
+        if not shutil.which("mpv"):
+            missing_apps.append(("Install mpv (Playback)", "mpv"))
+        if not shutil.which("openrgb"):
+            missing_apps.append(("Install OpenRGB (RGB)", "openrgb"))
+        if not shutil.which("gamemoded"):
+            missing_apps.append(("Install GameMode", "gamemode"))
+
+        if missing_apps:
+            body.append(Gtk.Label(label="RECOMMENDED APPS", css_classes=["sec"], halign=Gtk.Align.START))
+            for app_lbl, app_key in missing_apps:
+                abtn = Gtk.Button(label=app_lbl, css_classes=["chip"], hexpand=True)
+                def _on_inst(b, k=app_key):
+                    if install_recommended_in_terminal(k):
+                        b.set_label("Installing in terminal...")
+                        b.set_sensitive(False)
+                    else:
+                        notify("No terminal emulator found to run installer")
+                abtn.connect("clicked", _on_inst)
+                body.append(abtn)
 
         body.append(Gtk.Label(label="SYSTEM", css_classes=["sec"], halign=Gtk.Align.START))
         tr = Gtk.Box(spacing=6)
