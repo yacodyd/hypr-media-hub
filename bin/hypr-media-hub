@@ -603,6 +603,12 @@ class Hub(Adw.Application):
                 lines.append(f"layerrule {{{nl}  name = hmh-noshare-{idx}{nl}  match:namespace = ^{ns}${nl}  no_screen_share = true{nl}}}{nl}")
 
         open(HYPR_INC, "w").writelines(lines)
+        main_hypr = os.path.expanduser("~/.config/hypr/hyprland.conf")
+        if os.path.exists(main_hypr):
+            m_txt = open(main_hypr).read()
+            if "hypr-media-hub.conf" not in m_txt:
+                with open(main_hypr, "a") as mf:
+                    mf.write(nl + f"source = {HYPR_INC}" + nl)
 
         lua_p = os.path.expanduser("~/.config/caelestia/hypr-user.lua")
         if os.path.exists(lua_p):
