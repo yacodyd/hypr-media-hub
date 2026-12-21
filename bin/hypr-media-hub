@@ -1099,8 +1099,8 @@ class Hub(Adw.Application):
         warn_txt = None
         if IS_VM:
             warn_txt = "You are using a virtual machine, things may not work as intended."
-        elif IS_GNOME:
-            warn_txt = "HMH might not work as intended on GNOME. Please switch to a wlroots compositor like Hyprland or Sway."
+        elif not USE_LS:
+            warn_txt = "HMH might not work as intended on this desktop. Please switch to a wlroots compositor like Hyprland or Sway."
         if warn_txt:
             warn_lbl = Gtk.Label(wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, max_width_chars=36, xalign=0.0, halign=Gtk.Align.START)
             warn_lbl.set_markup(f"<span foreground='#fab387' weight='bold'>{warn_txt}</span>")
