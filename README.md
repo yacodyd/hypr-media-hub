@@ -11,23 +11,25 @@ What it does
 • Quick Media Controls: Open your clips/recordings folder or play your last clip right away in mpv.
 • Customizable: Change accent colors, switch between pill or card styles, tweak opacity, rebind your shortcuts straight from the settings menu, and drag every window where you want it.
 
-Install
 
+### Install
 
+If you don't have `git` installed yet:
 ```bash
 # Arch / CachyOS
 sudo pacman -S git
 
-```bash
 # Fedora
 sudo dnf install git
 
-```bash
 # Debian / Ubuntu
 sudo apt install git
+```
 
-
+Then clone and run the installer:
 ```bash
 git clone https://github.com
 cd hypr-media-hub
 ./install.sh
+```
+
