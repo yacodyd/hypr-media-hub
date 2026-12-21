@@ -718,7 +718,7 @@ class Hub(Adw.Application):
         w = self.make_overlay("Hub Settings", "media-hub-settings", self.cfg["sx"], self.cfg["sy"])
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["panel"])
         card.set_margin_top(6); card.set_margin_bottom(12); card.set_margin_start(12); card.set_margin_end(12)
-        card.set_size_request(420, -1)
+        card.set_size_request(380, -1)
 
         hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         hdr.append(Gtk.Image.new_from_icon_name("view-grid-symbolic"))
@@ -799,34 +799,63 @@ class Hub(Adw.Application):
 
         if shutil.which("openrgb"):
             card.append(Gtk.Label(label="RGB LIGHTING COLOR", css_classes=["sec"], halign=Gtk.Align.START))
-            rgb_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            cur_rgb = self.cfg.get("rgb_color", "#b4befe")
+            cur_rgb = self.cfg.get("rgb_color", "#b4befe").upper()
+            mbtn = Gtk.MenuButton(label=f"  {cur_rgb}  ", css_classes=["chip", "chip-on"], hexpand=True)
+            self.rgb_picker_trigger = mbtn
+
+            pop = Gtk.Popover()
+            pbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["panel"])
+            pbox.set_size_request(280, -1)
+
             rgba = Gdk.RGBA()
             rgba.parse(cur_rgb)
-            cdlg = Gtk.ColorDialog(with_alpha=False)
-            cbtn = Gtk.ColorDialogButton(dialog=cdlg)
-            cbtn.set_rgba(rgba)
-            self.rgb_color_btn = cbtn
+            chooser = Gtk.ColorChooserWidget(show_editor=True, use_alpha=False)
+            chooser.set_rgba(rgba)
+            pbox.append(chooser)
 
-            hex_ent = Gtk.Entry(text=cur_rgb, max_length=7, hexpand=True)
+            prow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            hex_ent = Gtk.Entry(text=cur_rgb, max_length=7, hexpand=True, can_focus=True)
             hex_ent.set_placeholder_text("#B4BEFE")
             self.rgb_hex_entry = hex_ent
 
-            def _on_rgba_pick(btn, _pspec):
-                c = btn.get_rgba()
+            def _sync_wheel(cw, _pspec):
+                c = cw.get_rgba()
                 hx = f"#{int(round(c.red*255)):02X}{int(round(c.green*255)):02X}{int(round(c.blue*255)):02X}"
-                self.apply_rgb_color(hx)
+                if hex_ent.get_text().upper() != hx:
+                    hex_ent.set_text(hx)
 
-            cbtn.connect("notify::rgba", _on_rgba_pick)
-            hex_ent.connect("activate", lambda e: self.apply_rgb_color(e.get_text()))
+            def _apply_pop(*_):
+                val = hex_ent.get_text().strip()
+                if not val.startswith("#") and len(val) == 6:
+                    val = f"#{val}"
+                r2 = Gdk.RGBA()
+                if r2.parse(val):
+                    chooser.set_rgba(r2)
+                self.apply_rgb_color(val)
+                pop.popdown()
+
+            chooser.connect("notify::rgba", _sync_wheel)
+            hex_ent.connect("activate", _apply_pop)
 
             app_b = Gtk.Button(label="Apply", css_classes=["chip", "chip-on"])
-            app_b.connect("clicked", lambda *_: self.apply_rgb_color(hex_ent.get_text()))
+            app_b.connect("clicked", _apply_pop)
 
-            rgb_row.append(cbtn)
-            rgb_row.append(hex_ent)
-            rgb_row.append(app_b)
-            card.append(rgb_row)
+            prow.append(hex_ent)
+            prow.append(app_b)
+            pbox.append(prow)
+            pop.set_child(pbox)
+
+            def _on_pop_show(*_):
+                LS.set_keyboard_mode(w, LS.KeyboardMode.EXCLUSIVE)
+                GLib.idle_add(lambda: (hex_ent.grab_focus(), False)[1])
+
+            def _on_pop_close(*_):
+                LS.set_keyboard_mode(w, LS.KeyboardMode.NONE)
+
+            pop.connect("show", _on_pop_show)
+            pop.connect("closed", _on_pop_close)
+            mbtn.set_popover(pop)
+            card.append(mbtn)
 
         card.append(Gtk.Label(label="SHORTCUTS", css_classes=["sec"], halign=Gtk.Align.START))
         for lbl_txt, kind, cfg_k, d_val in [
@@ -853,7 +882,9 @@ class Hub(Adw.Application):
         tr.append(ub); tr.append(rb); tr.append(unb)
         card.append(tr)
 
-        w.set_child(card)
+        scr = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vscrollbar_policy=Gtk.PolicyType.AUTOMATIC, propagate_natural_height=True, max_content_height=390)
+        scr.set_child(card)
+        w.set_child(scr)
         self.set_win = w
 
     def check_auto_game_stats(self):
