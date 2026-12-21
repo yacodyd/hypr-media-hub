@@ -394,6 +394,25 @@ class Hub(Adw.Application):
         }
         target_cmd = cmd_map[kind]
 
+        # 1. Immediately unbind old & bind new live in Hyprland IPC
+        def _to_hypr_parts(b_str):
+            pts = [x.strip() for x in b_str.split("+") if x.strip()]
+            k = pts[-1] if pts else ""
+            if len(k) == 1 and k.isalpha():
+                k = k.lower()
+            m = " ".join(pts[:-1])
+            return m, k
+
+        if old_bind:
+            om, ok = _to_hypr_parts(old_bind)
+            if ok:
+                subprocess.run(["hyprctl", "keyword", "unbind", f"{om}, {ok}"], stderr=subprocess.DEVNULL)
+        nm, nk = _to_hypr_parts(new_bind)
+        if nk:
+            subprocess.run(["hyprctl", "keyword", "unbind", f"{nm}, {nk}"], stderr=subprocess.DEVNULL)
+            subprocess.run(["hyprctl", "keyword", "bind", f"{nm}, {nk}, exec, {target_cmd}"], stderr=subprocess.DEVNULL)
+
+        # 2. Persist to Caelestia hypr-user.lua or standard hyprland.conf
         lua_p = f"{HOME}/.config/caelestia/hypr-user.lua"
         if os.path.exists(lua_p):
             try:
@@ -409,15 +428,10 @@ class Hub(Adw.Application):
         if os.path.exists(hypr_p) and not os.path.exists(lua_p):
             try:
                 lines = [l for l in open(hypr_p).readlines() if target_cmd not in l]
-                parts = [x.strip() for x in new_bind.split("+")]
-                key = parts[-1]
-                mods = " ".join(parts[:-1])
-                lines.append("bind = " + mods + ", " + key + ", exec, " + target_cmd + nl)
+                lines.append("bind = " + nm + ", " + nk + ", exec, " + target_cmd + nl)
                 open(hypr_p, "w").writelines(lines)
             except Exception:
                 pass
-
-        subprocess.Popen(["hyprctl", "reload"])
 
     def check_bind_conflict(self, combo, cached_binds=None):
         parts = [p.strip().upper() for p in combo.split("+")]
