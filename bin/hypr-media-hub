@@ -45,7 +45,7 @@ class Hub(Adw.Application):
     def load_cfg(self):
         d = {
             "x": 340.0, "y": 14.0, "sx": 540.0, "sy": 74.0,
-            "hx": 20.0, "hy": 20.0, "stats_on": False, "party_on": False, "clickthrough": False, "dnd": False, "party_app": "", "party_contacts": [], "in_vc": False,
+            "hx": 20.0, "hy": 20.0, "stats_on": False, "party_on": False, "clickthrough": False, "auto_stats_game": False, "dnd": False, "party_app": "", "party_contacts": [], "in_vc": False,
             "bar_in_rec": False,
             "stats_in_rec": True,
             "accent": "Lavender", "opacity": 0.92, "pill": True, "shortcut": "SUPER + G", "clip_shortcut": "SUPER + ALT + G", "rec_shortcut": "SUPER + ALT + R",
@@ -752,6 +752,7 @@ class Hub(Adw.Application):
         for lbl, key, fn in [
             ("Include Mic in Clips", "mic", lambda st: (self.cfg.update({"mic": st}), self.save_cfg(), self.restart_buf())),
             ("Stats HUD Click-Through", "clickthrough", lambda st: (self.cfg.update({"clickthrough": st}), self.save_cfg(), self.apply_ct())),
+            ("Automatically open stats when gaming", "auto_stats_game", lambda st: (self.cfg.update({"auto_stats_game": st}), self.save_cfg())),
         ]:
             sr = Gtk.Box(spacing=8)
             sr.append(Gtk.Label(label=lbl, css_classes=["lbl"], hexpand=True, halign=Gtk.Align.START))
@@ -787,6 +788,40 @@ class Hub(Adw.Application):
 
         w.set_child(card)
         self.set_win = w
+
+    def check_auto_game_stats(self):
+        if not self.cfg.get("auto_stats_game", False):
+            if getattr(self, "_auto_stats_active", False):
+                self._auto_stats_active = False
+            return True
+
+        gaming = False
+        # 1) Check if any MangoHud CSV log was updated in the last 3 seconds
+        try:
+            csvs = glob.glob(os.path.expanduser("~/mangohud/*.csv"))
+            now = time.time()
+            if any((now - os.path.getmtime(f)) < 3.0 for f in csvs):
+                gaming = True
+        except Exception:
+            pass
+
+        # 2) Also check GameMode status if installed
+        if not gaming and shutil.which("gamemoded"):
+            try:
+                out = subprocess.check_output(["gamemoded", "-s"], text=True, stderr=subprocess.DEVNULL, timeout=1)
+                if "active" in out.lower() and "inactive" not in out.lower():
+                    gaming = True
+            except Exception:
+                pass
+
+        if gaming and not self.cfg.get("stats_on", False):
+            self._auto_stats_active = True
+            self.toggle_stats()
+        elif not gaming and getattr(self, "_auto_stats_active", False):
+            self._auto_stats_active = False
+            if self.cfg.get("stats_on", False):
+                self.toggle_stats()
+        return True
 
     def reset_pos(self):
         self.cfg.update({"x": 340.0, "y": 14.0, "sx": 540.0, "sy": 74.0, "hx": 20.0, "hy": 20.0})
@@ -891,6 +926,7 @@ class Hub(Adw.Application):
 
         GLib.timeout_add_seconds(1, lambda: (self.clock_lbl.set_text(time.strftime("%H:%M")), True)[1])
         GLib.timeout_add(400, self.tick_stats)
+        GLib.timeout_add(1500, self.check_auto_game_stats)
         GLib.timeout_add(750, self.tick_rec)
 
         w.set_child(dock)
