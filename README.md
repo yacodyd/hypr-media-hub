@@ -25,7 +25,7 @@ Lightweight Wayland gaming overlay & instant replay bar for **Hyprland** (built 
 
 If you don't have `git` installed yet, install it for your distro first:
 
-- **Arch / CachyOS:** `sudo pacman -S git`
+- **Arch:** `sudo pacman -S git`
 - **Fedora:** `sudo dnf install git`
 - **Debian / Ubuntu:** `sudo apt install git`
 - **openSUSE:** `sudo zypper install git`
