@@ -6,6 +6,24 @@ echo "      Hypr Media Hub — Universal Setup    "
 echo "=========================================="
 echo ""
 
+pkg_install() {
+    if command -v pacman &>/dev/null; then
+        sudo pacman -S --needed "$@"
+    elif command -v dnf &>/dev/null; then
+        sudo dnf install -y "$@"
+    elif command -v apt &>/dev/null; then
+        sudo apt install -y "$@"
+    elif command -v zypper &>/dev/null; then
+        sudo zypper install -y "$@"
+    elif command -v xbps-install &>/dev/null; then
+        sudo xbps-install -Sy "$@"
+    elif command -v apk &>/dev/null; then
+        sudo apk add "$@"
+    else
+        echo "Please install manually: $*"
+    fi
+}
+
 install_core() {
     if command -v pacman &>/dev/null; then
         sudo pacman -S --needed python python-gobject python-cairo gtk4 libadwaita gtk4-layer-shell gpu-screen-recorder libnotify
@@ -35,24 +53,22 @@ install_core() {
     fi
 }
 
-install_bonus() {
-    if command -v pacman &>/dev/null; then
-        sudo pacman -S --needed openrgb mangohud lib32-mangohud mpv gamemode
-    elif command -v dnf &>/dev/null; then
-        sudo dnf install -y openrgb mangohud mpv gamemode
-    elif command -v apt &>/dev/null; then
-        sudo apt install -y openrgb mangohud mpv gamemode
-    elif command -v zypper &>/dev/null; then
-        sudo zypper install -y OpenRGB mangohud mpv gamemode
-    elif command -v xbps-install &>/dev/null; then
-        sudo xbps-install -Sy OpenRGB MangoHud mpv gamemode
-    elif command -v apk &>/dev/null; then
-        sudo apk add mangohud mpv gamemode
-    fi
+install_optional() {
+    echo ""
+    echo "Optional Feature Packages (pick only what you want):"
 
-    mkdir -p ~/.config/MangoHud ~/mangohud
-    if [ ! -f ~/.config/MangoHud/MangoHud.conf ]; then
-        cat <<EOF > ~/.config/MangoHud/MangoHud.conf
+    read -r -p "  • Install MangoHud (live in-game FPS in Stats HUD)? [Y/n]: " ans_mango
+    if [[ ! "$ans_mango" =~ ^[Nn]$ ]]; then
+        if command -v pacman &>/dev/null; then
+            pkg_install mangohud lib32-mangohud
+        elif command -v xbps-install &>/dev/null; then
+            pkg_install MangoHud
+        else
+            pkg_install mangohud
+        fi
+        mkdir -p ~/.config/MangoHud ~/mangohud
+        if [ ! -f ~/.config/MangoHud/MangoHud.conf ]; then
+            cat <<EOF > ~/.config/MangoHud/MangoHud.conf
 fps_only
 alpha=0.0
 background_alpha=0.0
@@ -65,22 +81,29 @@ autostart_log=1
 log_duration=0
 blacklist=quickshell,qs,steam,steamwebhelper,lutris,EpicGamesLauncher,EpicWebHelper,discord,brave,kitty,mpv,gpu-screen-recorder
 EOF
+        fi
     fi
+
+    read -r -p "  • Install mpv (instant Last Clip / Last Rec playback)? [Y/n]: " ans_mpv
+    [[ ! "$ans_mpv" =~ ^[Nn]$ ]] && pkg_install mpv
+
+    read -r -p "  • Install OpenRGB (motherboard / RAM / fan RGB toggle & color picker)? [Y/n]: " ans_rgb
+    if [[ ! "$ans_rgb" =~ ^[Nn]$ ]]; then
+        if command -v zypper &>/dev/null || command -v xbps-install &>/dev/null; then
+            pkg_install OpenRGB
+        else
+            pkg_install openrgb
+        fi
+    fi
+
+    read -r -p "  • Install GameMode (automatic game detection & CPU performance governor)? [Y/n]: " ans_gm
+    [[ ! "$ans_gm" =~ ^[Nn]$ ]] && pkg_install gamemode
 }
 
 if [[ "$1" != "--update" ]]; then
-    read -r -p "1) Install required dependencies (GTK4, pycairo, gtk4-layer-shell, gpu-screen-recorder)? [Y/n]: " req_ans
+    read -r -p "1) Install required core dependencies (GTK4, pycairo, gtk4-layer-shell, gpu-screen-recorder)? [Y/n]: " req_ans
     [[ ! "$req_ans" =~ ^[Nn]$ ]] && install_core
-
-    echo ""
-    echo "NOTE: The following packages are HIGHLY RECOMMENDED — without them, live in-game FPS,"
-    echo "      instant clip/recording playback, and motherboard RGB toggling will be disabled:"
-    echo "      • MangoHud (live FPS in Stats HUD)"
-    echo "      • mpv (Last Clip / Last Rec instant playback)"
-    echo "      • OpenRGB (RGB toggle pill)"
-    echo "      • GameMode (optional performance optimization)"
-    read -r -p "2) Install highly recommended feature packages? [Y/n]: " bonus_ans
-    [[ ! "$bonus_ans" =~ ^[Nn]$ ]] && install_bonus
+    install_optional
 fi
 
 echo ""
@@ -96,12 +119,10 @@ install -m 644 share/hypr-media-hub.desktop ~/.local/share/applications/hypr-med
 [ -d .git ] && cp -r .git ~/.local/share/hypr-media-hub/ && install -m 755 install.sh ~/.local/share/hypr-media-hub/ && cp -r bin share ~/.local/share/hypr-media-hub/
 update-desktop-database ~/.local/share/applications 2>/dev/null || true
 
-# Verify required tools
 for cmd in python3 gpu-screen-recorder; do
     command -v "$cmd" &>/dev/null || echo "WARNING: $cmd not found in PATH."
 done
 
-# Auto-link owned Hyprland include file if Hyprland is present
 if [ -n "$HYPRLAND_INSTANCE_SIGNATURE" ] || [ -f ~/.config/hypr/hyprland.conf ]; then
     mkdir -p ~/.config/hypr
     touch ~/.config/hypr/hypr-media-hub.conf
@@ -113,5 +134,4 @@ source = ~/.config/hypr/hypr-media-hub.conf
     fi
 fi
 
-fi
 echo "Done!"

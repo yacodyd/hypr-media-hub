@@ -1,3 +1,4 @@
+import threading
 #!/usr/bin/env python3
 import os, sys, glob, json, shutil, time, signal, subprocess, ctypes
 ctypes.CDLL("libgtk4-layer-shell.so")
@@ -58,7 +59,6 @@ class Hub(Adw.Application):
         self.cfg = self.load_cfg()
         self.held = False
         self.win = self.stats_win = self.set_win = None
-        self.installed_social = []
         self.dyn_css = None
         self.pills = {}
         self.rec_lbl = self.rec_img = self.rec_btn = None
@@ -276,8 +276,7 @@ class Hub(Adw.Application):
                 if rgba.parse(f"#{hx}"):
                     self.rgb_color_btn.set_rgba(rgba)
             if shutil.which("openrgb"):
-                import threading
-                threading.Thread(
+                        threading.Thread(
                     target=lambda: subprocess.run(["openrgb", "--mode", "Static", "--color", hx], stderr=subprocess.DEVNULL),
                     daemon=True,
                 ).start()
@@ -304,7 +303,6 @@ class Hub(Adw.Application):
                 self._last_orgb_mt = self._orgb_dir_mtime()
                 self._ignore_orgb_mt = False
 
-        import threading
         threading.Thread(target=_bg_toggle, args=(turn_on, hx), daemon=True).start()
 
     def clamp_xy(self, x, y, est_w=380, est_h=60):
@@ -653,8 +651,7 @@ class Hub(Adw.Application):
                 except Exception as e:
                     GLib.idle_add(lambda: (btn.set_label("Update failed"), btn.set_sensitive(True), False)[2])
 
-            import threading
-            threading.Thread(target=_apply_worker, daemon=True).start()
+                threading.Thread(target=_apply_worker, daemon=True).start()
             return
 
         btn.set_label("Checking...")
@@ -691,7 +688,6 @@ class Hub(Adw.Application):
 
             GLib.idle_add(_done)
 
-        import threading
         threading.Thread(target=_worker, daemon=True).start()
 
     def uninstall_hub(self, btn):
