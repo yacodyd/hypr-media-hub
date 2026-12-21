@@ -446,6 +446,9 @@ class Hub(Adw.Application):
 
     def attach_drag(self, widget, win, kx, ky):
         g = Gtk.GestureDrag()
+        st = [0.0, 0.0]
+        def _beg(_, x, y):
+            st[0], st[1] = self.cfg[kx], self.cfg[ky]
         def _upd(_, dx, dy):
             if not USE_LS:
                 surf = win.get_surface()
@@ -456,10 +459,16 @@ class Hub(Adw.Application):
                 return
             ww = win.get_width() or 320
             wh = win.get_height() or 56
-            nx, ny = self.clamp_xy(self.cfg[kx] + dx, self.cfg[ky] + dy, ww, wh)
+            # On Sway, GestureDrag dx/dy is total offset from drag-begin; on Hyprland, margin shift moves the origin
+            if IS_SWAY:
+                tx, ty = st[0] + dx, st[1] + dy
+            else:
+                tx, ty = self.cfg[kx] + dx, self.cfg[ky] + dy
+            nx, ny = self.clamp_xy(tx, ty, ww, wh)
             self.cfg[kx], self.cfg[ky] = nx, ny
-            self._ls_margin(win, LS.Edge.LEFT, int(round(nx)))
-            self._ls_margin(win, LS.Edge.TOP, int(round(ny)))
+            self._ls_margin(win, LS.Edge.LEFT, nx)
+            self._ls_margin(win, LS.Edge.TOP, ny)
+        g.connect("drag-begin", _beg)
         g.connect("drag-update", _upd)
         g.connect("drag-end", lambda *_: self.save_cfg())
         widget.add_controller(g)
