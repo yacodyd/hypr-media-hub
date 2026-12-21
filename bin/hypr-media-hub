@@ -405,8 +405,25 @@ class Hub(Adw.Application):
         return "screen"
 
     def write_hypr_conf(self, reload_hypr=False):
-        if not IS_HYPR or os.path.exists(f"{HOME}/.config/caelestia/hypr-user.lua"):
+        if not IS_HYPR:
             return
+        hide = bool(self.cfg.get("hide_capture", True))
+        lua_p = f"{HOME}/.config/caelestia/hypr-user.lua"
+        if os.path.exists(lua_p):
+            try:
+                q = chr(34)
+                nl = chr(10)
+                val_str = "true" if hide else "false"
+                lines = [l for l in open(lua_p).readlines() if "media-hub-overlay" not in l and "media-hub-settings" not in l and "media-huboverlay" not in l and "media-hubsettings" not in l]
+                lines.append("hl.layer_rule({ match = { namespace = " + q + "media-hub-overlay" + q + " }, no_screen_share = " + val_str + " })" + nl)
+                lines.append("hl.layer_rule({ match = { namespace = " + q + "media-hub-settings" + q + " }, no_screen_share = " + val_str + " })" + nl)
+                open(lua_p, "w").writelines(lines)
+                if reload_hypr and shutil.which("hyprctl"):
+                    subprocess.Popen(["hyprctl", "reload"])
+            except Exception:
+                pass
+            return
+
         os.makedirs(os.path.dirname(HYPR_INC), exist_ok=True)
         def _fmt(b_str):
             pts = [x.strip() for x in b_str.upper().replace("CTRL", "CONTROL").split("+") if x.strip()]
@@ -426,7 +443,7 @@ class Hub(Adw.Application):
             f"bind = {cm}, {ck}, exec, {HOME}/.local/bin/hypr-clip-save",
             f"bind = {rm}, {rk}, exec, {HOME}/.local/bin/hypr-rec-toggle",
         ]
-        if self.cfg.get("hide_capture", True):
+        if hide:
             lines.append("layerrule = no_screen_share on, match:namespace ^(media-huboverlay|media-hubsettings|media-hub-overlay|media-hub-settings)$")
 
         content = chr(10).join(lines) + chr(10)
@@ -434,20 +451,7 @@ class Hub(Adw.Application):
         if content != prev:
             open(HYPR_INC, "w").write(content)
             if reload_hypr and shutil.which("hyprctl"):
-                if os.path.exists(HYPR_INC):
-                    try:
-                        os.remove(HYPR_INC)
-                    except Exception:
-                        pass
-        for cfg_f in (f"{HOME}/.config/hypr/hyprland.conf", f"{HOME}/.config/caelestia/hypr-user.lua"):
-            if os.path.exists(cfg_f):
-                try:
-                    lines = [l for l in open(cfg_f).readlines() if "hypr-media-hub.conf" not in l and "hypr-media-hub" not in l]
-                    open(cfg_f, "w").writelines(lines)
-                except Exception:
-                    pass
-        if IS_HYPR and shutil.which("hyprctl"):
-            subprocess.Popen(["hyprctl", "reload"])
+                subprocess.Popen(["hyprctl", "reload"])
 
     def apply_capture_rules(self):
         self.write_hypr_conf(reload_hypr=False)
