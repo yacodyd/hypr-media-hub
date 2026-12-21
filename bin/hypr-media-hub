@@ -720,17 +720,22 @@ class Hub(Adw.Application):
         card.set_margin_top(6); card.set_margin_bottom(12); card.set_margin_start(12); card.set_margin_end(12)
         card.set_size_request(380, -1)
 
+        # Pinned header (always draggable & closable even when body scrolls)
         hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         hdr.append(Gtk.Image.new_from_icon_name("view-grid-symbolic"))
         hdr.append(Gtk.Label(label="Settings", css_classes=["lbl"], hexpand=True, halign=Gtk.Align.START))
         xb = Gtk.Button(css_classes=["chip"])
         xb.set_child(Gtk.Image.new_from_icon_name("window-close-symbolic"))
-        xb.connect("clicked", lambda *_: self.toggle_settings())
+        xb.connect("clicked", lambda *_: (LS.set_keyboard_mode(w, LS.KeyboardMode.NONE), self.toggle_settings()))
         hdr.append(xb)
         self.attach_drag(hdr, w, "sx", "sy")
         card.append(hdr)
 
-        card.append(Gtk.Label(label="APPEARANCE", css_classes=["sec"], halign=Gtk.Align.START))
+        # Scrollable inner body
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        body.set_margin_end(4)
+
+        body.append(Gtk.Label(label="APPEARANCE", css_classes=["sec"], halign=Gtk.Align.START))
         r1 = Gtk.Box(spacing=4)
         ab = {}
         for k in ACCENTS:
@@ -738,7 +743,7 @@ class Hub(Adw.Application):
             ab[k] = b; r1.append(b)
         for k, b in ab.items():
             b.connect("clicked", lambda _, n=k: (self.cfg.update({"accent": n}), self.save_cfg(), [x.add_css_class("chip-on") if m == n else x.remove_css_class("chip-on") for m, x in ab.items()], self.apply_theme()))
-        card.append(r1)
+        body.append(r1)
 
         r2 = Gtk.Box(spacing=4)
         sb = {}
@@ -753,9 +758,9 @@ class Hub(Adw.Application):
             ob[val] = b; r2.append(b)
         for val, b in ob.items():
             b.connect("clicked", lambda _, v=val: (self.cfg.update({"opacity": v}), self.save_cfg(), [x.add_css_class("chip-on") if abs(m - v) < 0.02 else x.remove_css_class("chip-on") for m, x in ob.items()], self.apply_theme()))
-        card.append(r2)
+        body.append(r2)
 
-        card.append(Gtk.Label(label="BAR ITEMS", css_classes=["sec"], halign=Gtk.Align.START))
+        body.append(Gtk.Label(label="BAR ITEMS", css_classes=["sec"], halign=Gtk.Align.START))
         gr1, gr2 = Gtk.Box(spacing=4), Gtk.Box(spacing=4)
         for lbl, k, row in [("Clock","v_clock",gr1),("Record","v_rec",gr1),("Clip","v_clip",gr1),("Stats","v_stats",gr1),("RGB","v_rgb",gr1),("Clips","v_clips",gr2),("Recs","v_recs",gr2),("Last Clip","v_lclip",gr2),("Last Rec","v_lrec",gr2)]:
             b = Gtk.Button(label=lbl, css_classes=["chip", "chip-on"] if self.cfg.get(k, True) else ["chip"], hexpand=True)
@@ -766,23 +771,23 @@ class Hub(Adw.Application):
                 self.apply_vis()
             b.connect("clicked", _tv)
             row.append(b)
-        card.append(gr1); card.append(gr2)
+        body.append(gr1); body.append(gr2)
 
-        card.append(Gtk.Label(label="REPLAY BUFFER", css_classes=["sec"], halign=Gtk.Align.START))
+        body.append(Gtk.Label(label="REPLAY BUFFER", css_classes=["sec"], halign=Gtk.Align.START))
         cr = Gtk.Box(spacing=4)
         db = {}
-        for s in [30, 60, 120]:
-            b = Gtk.Button(label=f"{s}s", css_classes=["chip", "chip-on"] if self.cfg["dur"] == s else ["chip"], hexpand=True)
-            db[s] = b; cr.append(b)
-        for s, b in db.items():
-            b.connect("clicked", lambda _, v=s: (self.cfg.update({"dur": v}), self.save_cfg(), [x.add_css_class("chip-on") if m == v else x.remove_css_class("chip-on") for m, x in db.items()], self.restart_buf()))
+        for s_val in [30, 60, 120]:
+            b = Gtk.Button(label=f"{s_val}s", css_classes=["chip", "chip-on"] if self.cfg["dur"] == s_val else ["chip"], hexpand=True)
+            db[s_val] = b; cr.append(b)
+        for s_val, b in db.items():
+            b.connect("clicked", lambda _, v=s_val: (self.cfg.update({"dur": v}), self.save_cfg(), [x.add_css_class("chip-on") if m == v else x.remove_css_class("chip-on") for m, x in db.items()], self.restart_buf()))
         qb = {}
         for nm, rs, fp in [("720p30","1280x720",30),("720p60","1280x720",60),("1080p60","1920x1080",60)]:
             b = Gtk.Button(label=nm, css_classes=["chip", "chip-on"] if self.cfg["res"] == rs and self.cfg["fps"] == fp else ["chip"], hexpand=True)
             qb[nm] = (b, rs, fp); cr.append(b)
         for nm, (b, rs, fp) in qb.items():
             b.connect("clicked", lambda _, n=nm, r=rs, f=fp: (self.cfg.update({"res": r, "fps": f}), self.save_cfg(), [x[0].add_css_class("chip-on") if m == n else x[0].remove_css_class("chip-on") for m, x in qb.items()], self.restart_buf()))
-        card.append(cr)
+        body.append(cr)
 
         for lbl, key, fn in [
             ("Include Mic in Clips", "mic", lambda st: (self.cfg.update({"mic": st}), self.save_cfg(), self.restart_buf())),
@@ -795,17 +800,18 @@ class Hub(Adw.Application):
             sw = Gtk.Switch(active=bool(self.cfg[key]))
             sw.connect("state-set", lambda _, st, f=fn: (f(bool(st)), False)[1])
             sr.append(sw)
-            card.append(sr)
+            body.append(sr)
 
         if shutil.which("openrgb"):
-            card.append(Gtk.Label(label="RGB LIGHTING COLOR", css_classes=["sec"], halign=Gtk.Align.START))
+            body.append(Gtk.Label(label="RGB LIGHTING COLOR", css_classes=["sec"], halign=Gtk.Align.START))
             cur_rgb = self.cfg.get("rgb_color", "#b4befe").upper()
-            mbtn = Gtk.MenuButton(label=f"  {cur_rgb}  ", css_classes=["chip", "chip-on"], hexpand=True)
-            self.rgb_picker_trigger = mbtn
+            trig_btn = Gtk.Button(label=f"  {cur_rgb}  ", css_classes=["chip", "chip-on"], hexpand=True)
+            self.rgb_picker_trigger = trig_btn
+            body.append(trig_btn)
 
-            pop = Gtk.Popover()
-            pbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["panel"])
-            pbox.set_size_request(280, -1)
+            rev = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN, reveal_child=False)
+            pbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            pbox.set_margin_top(4)
 
             rgba = Gdk.RGBA()
             rgba.parse(cur_rgb)
@@ -824,7 +830,16 @@ class Hub(Adw.Application):
                 if hex_ent.get_text().upper() != hx:
                     hex_ent.set_text(hx)
 
-            def _apply_pop(*_):
+            def _toggle_drawer(*_):
+                opening = not rev.get_reveal_child()
+                rev.set_reveal_child(opening)
+                if opening:
+                    LS.set_keyboard_mode(w, LS.KeyboardMode.EXCLUSIVE)
+                    GLib.idle_add(lambda: (hex_ent.grab_focus(), False)[1])
+                else:
+                    LS.set_keyboard_mode(w, LS.KeyboardMode.NONE)
+
+            def _apply_drawer(*_):
                 val = hex_ent.get_text().strip()
                 if not val.startswith("#") and len(val) == 6:
                     val = f"#{val}"
@@ -832,32 +847,23 @@ class Hub(Adw.Application):
                 if r2.parse(val):
                     chooser.set_rgba(r2)
                 self.apply_rgb_color(val)
-                pop.popdown()
+                rev.set_reveal_child(False)
+                LS.set_keyboard_mode(w, LS.KeyboardMode.NONE)
 
             chooser.connect("notify::rgba", _sync_wheel)
-            hex_ent.connect("activate", _apply_pop)
+            hex_ent.connect("activate", _apply_drawer)
+            trig_btn.connect("clicked", _toggle_drawer)
 
             app_b = Gtk.Button(label="Apply", css_classes=["chip", "chip-on"])
-            app_b.connect("clicked", _apply_pop)
+            app_b.connect("clicked", _apply_drawer)
 
             prow.append(hex_ent)
             prow.append(app_b)
             pbox.append(prow)
-            pop.set_child(pbox)
+            rev.set_child(pbox)
+            body.append(rev)
 
-            def _on_pop_show(*_):
-                LS.set_keyboard_mode(w, LS.KeyboardMode.EXCLUSIVE)
-                GLib.idle_add(lambda: (hex_ent.grab_focus(), False)[1])
-
-            def _on_pop_close(*_):
-                LS.set_keyboard_mode(w, LS.KeyboardMode.NONE)
-
-            pop.connect("show", _on_pop_show)
-            pop.connect("closed", _on_pop_close)
-            mbtn.set_popover(pop)
-            card.append(mbtn)
-
-        card.append(Gtk.Label(label="SHORTCUTS", css_classes=["sec"], halign=Gtk.Align.START))
+        body.append(Gtk.Label(label="SHORTCUTS", css_classes=["sec"], halign=Gtk.Align.START))
         for lbl_txt, kind, cfg_k, d_val in [
             ("Toggle Bar", "bar", "shortcut", "SUPER + G"),
             ("Save Clip", "clip", "clip_shortcut", "SUPER + ALT + G"),
@@ -869,9 +875,9 @@ class Hub(Adw.Application):
             b.connect("clicked", lambda _, k=kind: self.open_shortcut_picker(k))
             setattr(self, f"sc_btn_{kind}", b)
             r.append(b)
-            card.append(r)
+            body.append(r)
 
-        card.append(Gtk.Label(label="SYSTEM", css_classes=["sec"], halign=Gtk.Align.START))
+        body.append(Gtk.Label(label="SYSTEM", css_classes=["sec"], halign=Gtk.Align.START))
         tr = Gtk.Box(spacing=6)
         ub = Gtk.Button(label="Check for Updates", css_classes=["chip"], hexpand=True)
         ub.connect("clicked", lambda b: self.check_for_updates(b))
@@ -880,11 +886,13 @@ class Hub(Adw.Application):
         unb = Gtk.Button(label="Uninstall", css_classes=["chip"], hexpand=True)
         unb.connect("clicked", lambda b: self.uninstall_hub(b))
         tr.append(ub); tr.append(rb); tr.append(unb)
-        card.append(tr)
+        body.append(tr)
 
-        scr = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vscrollbar_policy=Gtk.PolicyType.AUTOMATIC, propagate_natural_height=True, max_content_height=390)
-        scr.set_child(card)
-        w.set_child(scr)
+        scr = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vscrollbar_policy=Gtk.PolicyType.AUTOMATIC, propagate_natural_height=True, max_content_height=340)
+        scr.set_child(body)
+        card.append(scr)
+
+        w.set_child(card)
         self.set_win = w
 
     def check_auto_game_stats(self):
