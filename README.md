@@ -21,7 +21,18 @@ Lightweight Wayland gaming overlay & instant replay bar for **Hyprland** (built 
 - **Instant Media Playback:** Jump straight to your clips/recordings folders or play the latest clip/recording immediately in `mpv`.
 - **Customizable & Self-Updating:** Switch themes (`Mono`, `Lavender`, `Teal`, `Sky`, `Peach`, `Rose`), toggle pill/card layouts, rebind shortcuts live, install missing extras from **Settings -> Recommended Apps**, and update with one click.
 
-### Quick Install
+### Install
+
+If you don't have `git` installed yet, install it for your distro first:
+
+- **Arch / CachyOS:** `sudo pacman -S git`
+- **Fedora:** `sudo dnf install git`
+- **Debian / Ubuntu:** `sudo apt install git`
+- **openSUSE:** `sudo zypper install git`
+- **Void Linux:** `sudo xbps-install -S git`
+- **Alpine:** `sudo apk add git`
+
+Then clone and run the installer:
 ```bash
 git clone https://github.com hypr-media-hub
 ./install.sh
