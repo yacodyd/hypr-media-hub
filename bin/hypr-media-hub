@@ -1529,7 +1529,7 @@ class Hub(Adw.Application):
         self.win = w
 
     def _spawn_recorder(self, out):
-        mon = "portal" if (IS_GNOME or self.cfg.get("hide_capture", True)) else self.monitor_name()
+        mon = "portal" if IS_GNOME else self.monitor_name()
         has_fp = False
         if not shutil.which("gpu-screen-recorder") and shutil.which("flatpak"):
             has_fp = subprocess.run(["flatpak", "info", "com.dec05eba.gpu_screen_recorder"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
@@ -1575,23 +1575,31 @@ class Hub(Adw.Application):
             return
 
         out = os.path.join(RECS_DIR, f"rec_{time.strftime('%Y-%m-%d_%H-%M-%S')}.mp4")
-        def _bg_start():
-            ok, info = self._spawn_recorder(out)
-            def _done():
-                self.tick_rec()
-                if ok:
-                    if self.cfg.get("hide_capture", True):
-                        if getattr(self, "win", None): self.win.set_visible(False)
-                        if getattr(self, "set_win", None): self.set_visible(False)
-                    if self.cfg.get("hide_capture", True):
-                        if getattr(self, "win", None): self.win.set_visible(False)
-                        if getattr(self, "set_win", None): self.set_win.set_visible(False)
-                    notify(f"Recording started ({info})")
-                else:
-                    notify(f"Record failed: {info}")
-                return False
-            GLib.idle_add(_done)
-        threading.Thread(target=_bg_start, daemon=True).start()
+        hide_first = bool(self.cfg.get("hide_capture", True))
+        if hide_first:
+            if getattr(self, "win", None): self.win.set_visible(False)
+            if getattr(self, "set_win", None): self.set_win.set_visible(False)
+
+        def _launch_after_hide():
+            def _bg_start():
+                ok, info = self._spawn_recorder(out)
+                def _done():
+                    self.tick_rec()
+                    if ok:
+                        notify(f"Recording started ({info})")
+                    else:
+                        if hide_first and getattr(self, "win", None):
+                            self.win.set_visible(True)
+                        notify(f"Record failed: {info}")
+                    return False
+                GLib.idle_add(_done)
+            threading.Thread(target=_bg_start, daemon=True).start()
+            return False
+
+        if hide_first:
+            GLib.timeout_add(160, _launch_after_hide)
+        else:
+            _launch_after_hide()
 
     def play_last(self, folder, pat):
         fs = sorted(glob.glob(f"{folder}/{pat}"), key=os.path.getmtime, reverse=True)
