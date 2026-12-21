@@ -1,7 +1,5 @@
 # Hypr Media Hub
 
-I got tired of missing an easy Xbox Game Bar-style overlay on Hyprland, so I built one.
-
 It runs natively on Wayland (`gtk4` + `gtk4-layer-shell`), sits around ~35 MB of RAM when idle, and stays completely hidden from your clips and recordings while keeping your FPS/stats overlay visible.
 
 ### What it does
