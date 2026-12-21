@@ -28,7 +28,7 @@ CLIPS_DIR = f"{HOME}/Videos/Clips"
 RECS_DIR = f"{HOME}/Videos/Recordings"
 MANGO_DIR = f"{HOME}/mangohud"
 ORGB_DIR = f"{HOME}/.config/OpenRGB/profiles"
-CSS_FILE = os.path.expanduser("~/.local/share/hypr-media-hub/style.css")
+CSS_FILE = os.path.expanduser("~/.local/share/hypr-media-hub/style.css") if os.path.exists(os.path.expanduser("~/.local/share/hypr-media-hub/style.css")) else os.path.expanduser("~/.local/share/hypr-media-hub/share/style.css")
 STATE_FILE = f"{HOME}/.cache/media_hub_v2.json"
 
 ACCENTS = {
@@ -400,11 +400,11 @@ class Hub(Adw.Application):
 
     def _ls_margin(self, win, edge, val):
         if USE_LS and LS and win:
-            self._ls_margin(win, edge, int(round(val)))
+            LS.set_margin(win, edge, int(round(val)))
 
     def _ls_kbd(self, win, mode):
         if USE_LS and LS and win:
-            self._ls_kbd(win, mode)
+            LS.set_keyboard_mode(win, mode)
 
     def make_overlay(self, title, ns, x, y):
         w = Gtk.Window(application=self, title=title)
