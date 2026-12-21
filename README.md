@@ -28,7 +28,8 @@ sudo apt install git
 
 Then clone and run the installer:
 ```bash
-git clone https://github.com
+git clone https://github.com/yacodyd/hypr-media-hub.git
+
 cd hypr-media-hub
 ./install.sh
 ```
