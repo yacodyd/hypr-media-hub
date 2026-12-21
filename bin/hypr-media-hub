@@ -53,7 +53,7 @@ class Hub(Adw.Application):
     def load_cfg(self):
         d = {
             "x": 340.0, "y": 14.0, "sx": 540.0, "sy": 74.0,
-            "hx": 20.0, "hy": 20.0, "stats_on": False, "party_on": False, "clickthrough": False, "auto_stats_game": False, "hide_capture": True, "rgb_on": True, "dnd": False, "party_app": "", "party_contacts": [], "in_vc": False,
+            "hx": 20.0, "hy": 20.0, "stats_on": False, "party_on": False, "clickthrough": False, "auto_stats_game": False, "hide_capture": True, "rgb_on": True, "rgb_color": "#b4befe", "dnd": False, "party_app": "", "party_contacts": [], "in_vc": False,
             "bar_in_rec": False,
             "stats_in_rec": True,
             "accent": "Lavender", "opacity": 0.92, "pill": True, "shortcut": "SUPER + G", "clip_shortcut": "SUPER + ALT + G", "rec_shortcut": "SUPER + ALT + R",
@@ -242,6 +242,27 @@ class Hub(Adw.Application):
             else:
                 self.rgb_btn.remove_css_class("on")
 
+    def apply_rgb_color(self, hex_str):
+        hx = hex_str.strip().lstrip("#")
+        if len(hx) == 6 and all(c in "0123456789abcdefABCDEF" for c in hx):
+            hx = hx.upper()
+            self.cfg["rgb_color"] = f"#{hx}"
+            self.cfg["rgb_on"] = True
+            self.save_cfg()
+            self.sync_rgb()
+            if getattr(self, "rgb_hex_entry", None) and self.rgb_hex_entry.get_text().lstrip("#").upper() != hx:
+                self.rgb_hex_entry.set_text(f"#{hx}")
+            if getattr(self, "rgb_color_btn", None):
+                rgba = Gdk.RGBA()
+                if rgba.parse(f"#{hx}"):
+                    self.rgb_color_btn.set_rgba(rgba)
+            if shutil.which("openrgb"):
+                import threading
+                threading.Thread(
+                    target=lambda: subprocess.run(["openrgb", "--mode", "Static", "--color", hx], stderr=subprocess.DEVNULL),
+                    daemon=True,
+                ).start()
+
     def toggle_rgb(self):
         if not shutil.which("openrgb"):
             notify("OpenRGB is not installed")
@@ -251,33 +272,21 @@ class Hub(Adw.Application):
         self.save_cfg()
         self.sync_rgb()
 
-        orb_dir = os.path.expanduser("~/.config/OpenRGB")
-        os.makedirs(orb_dir, exist_ok=True)
+        hx = self.cfg.get("rgb_color", "#b4befe").strip().lstrip("#") or "b4befe"
 
-        def _bg_toggle(is_on):
+        def _bg_toggle(is_on, col):
             self._ignore_orgb_mt = True
             try:
                 if not is_on:
                     subprocess.run(["openrgb", "--mode", "Static", "--color", "000000"], stderr=subprocess.DEVNULL)
                 else:
-                    # Find newest user-saved .orp profile (excluding temporary on/off files)
-                    profiles = []
-                    for fn in os.listdir(orb_dir):
-                        if fn.endswith(".orp") and fn not in ("on.orp", "off.orp"):
-                            fp = os.path.join(orb_dir, fn)
-                            profiles.append((os.path.getmtime(fp), fn[:-4]))
-                    if profiles:
-                        profiles.sort(reverse=True)
-                        subprocess.run(["openrgb", "-p", profiles[0][1]], stderr=subprocess.DEVNULL)
-                    else:
-                        hx = ACCENTS.get(self.cfg.get("accent", "Lavender"), ("", "#b4befe"))[1].lstrip("#")
-                        subprocess.run(["openrgb", "--mode", "Static", "--color", hx], stderr=subprocess.DEVNULL)
+                    subprocess.run(["openrgb", "--mode", "Static", "--color", col], stderr=subprocess.DEVNULL)
             finally:
                 self._last_orgb_mt = self._orgb_dir_mtime()
                 self._ignore_orgb_mt = False
 
         import threading
-        threading.Thread(target=_bg_toggle, args=(turn_on,), daemon=True).start()
+        threading.Thread(target=_bg_toggle, args=(turn_on, hx), daemon=True).start()
 
     def make_overlay(self, title, ns, x, y):
         w = Gtk.Window(application=self, title=title, resizable=False)
@@ -787,6 +796,37 @@ class Hub(Adw.Application):
             sw.connect("state-set", lambda _, st, f=fn: (f(bool(st)), False)[1])
             sr.append(sw)
             card.append(sr)
+
+        if shutil.which("openrgb"):
+            card.append(Gtk.Label(label="RGB LIGHTING COLOR", css_classes=["sec"], halign=Gtk.Align.START))
+            rgb_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            cur_rgb = self.cfg.get("rgb_color", "#b4befe")
+            rgba = Gdk.RGBA()
+            rgba.parse(cur_rgb)
+            cdlg = Gtk.ColorDialog(with_alpha=False)
+            cbtn = Gtk.ColorDialogButton(dialog=cdlg)
+            cbtn.set_rgba(rgba)
+            self.rgb_color_btn = cbtn
+
+            hex_ent = Gtk.Entry(text=cur_rgb, max_length=7, hexpand=True)
+            hex_ent.set_placeholder_text("#B4BEFE")
+            self.rgb_hex_entry = hex_ent
+
+            def _on_rgba_pick(btn, _pspec):
+                c = btn.get_rgba()
+                hx = f"#{int(round(c.red*255)):02X}{int(round(c.green*255)):02X}{int(round(c.blue*255)):02X}"
+                self.apply_rgb_color(hx)
+
+            cbtn.connect("notify::rgba", _on_rgba_pick)
+            hex_ent.connect("activate", lambda e: self.apply_rgb_color(e.get_text()))
+
+            app_b = Gtk.Button(label="Apply", css_classes=["chip", "chip-on"])
+            app_b.connect("clicked", lambda *_: self.apply_rgb_color(hex_ent.get_text()))
+
+            rgb_row.append(cbtn)
+            rgb_row.append(hex_ent)
+            rgb_row.append(app_b)
+            card.append(rgb_row)
 
         card.append(Gtk.Label(label="SHORTCUTS", css_classes=["sec"], halign=Gtk.Align.START))
         for lbl_txt, kind, cfg_k, d_val in [
