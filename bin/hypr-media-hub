@@ -1,5 +1,5 @@
-import threading
 #!/usr/bin/env python3
+import threading
 import os, sys, glob, json, shutil, time, signal, subprocess, ctypes
 ctypes.CDLL("libgtk4-layer-shell.so")
 import cairo, gi
