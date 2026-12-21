@@ -116,7 +116,7 @@ install -m 644 share/style.css ~/.local/share/hypr-media-hub/style.css
 install -m 644 share/icon.svg ~/.local/share/icons/hicolor/scalable/apps/hypr-media-hub.svg
 install -m 644 share/hypr-media-hub.desktop ~/.local/share/applications/hypr-media-hub.desktop
 [ -f /usr/share/icons/hicolor/index.theme ] && [ ! -f ~/.local/share/icons/hicolor/index.theme ] && cp /usr/share/icons/hicolor/index.theme ~/.local/share/icons/hicolor/index.theme || true
-[ -d .git ] && cp -r .git ~/.local/share/hypr-media-hub/ && install -m 755 install.sh ~/.local/share/hypr-media-hub/ && cp -r bin share ~/.local/share/hypr-media-hub/
+[ -d .git ] && rm -rf ~/.local/share/hypr-media-hub/.git && cp -r .git ~/.local/share/hypr-media-hub/ && install -m 755 install.sh ~/.local/share/hypr-media-hub/ && cp -r bin share ~/.local/share/hypr-media-hub/
 update-desktop-database ~/.local/share/applications 2>/dev/null || true
 
 for cmd in python3 gpu-screen-recorder; do
