@@ -563,7 +563,7 @@ class Hub(Adw.Application):
         for pid in os.listdir("/proc"):
             if pid.isdigit():
                 try:
-                    args = open(f"/proc/{pid}/cmdline", "rb").read().decode(errors="ignore").split(" ")
+                    args = open(f"/proc/{pid}/cmdline", "rb").read().decode(errors="ignore").split(chr(0))
                     if args and "gpu-screen-recorder" in args[0] and "-r" in args:
                         os.kill(int(pid), signal.SIGINT)
                 except Exception:
