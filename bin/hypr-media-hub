@@ -210,37 +210,8 @@ class Hub(Adw.Application):
     def rgb_is_on(self):
         return bool(self.cfg.get("rgb_on", True))
 
-    def _out_is_black(self, out):
-        lines = [l.strip() for l in out.splitlines()]
-        colors = [l.split(":", 1)[1].strip() for l in lines if l.startswith("Colors:")]
-        if not colors:
-            return False
-        for c_line in colors:
-            vals = [x.strip().lstrip("#").lower() for x in c_line.split(",") if x.strip()]
-            if any(v != "000000" for v in vals):
-                return False
-        return True
-
     def refresh_rgb_async(self):
-        if not shutil.which("openrgb") or getattr(self, "_rgb_checking", False):
-            return
-        self._rgb_checking = True
-        def _bg():
-            res = self.rgb_is_on()
-            try:
-                out = subprocess.check_output(["openrgb", "--list-devices"], text=True, stderr=subprocess.DEVNULL, timeout=2.5)
-                if out.strip():
-                    res = not self._out_is_black(out)
-            except Exception:
-                pass
-            def _apply():
-                self.cfg["rgb_on"] = res
-                self._rgb_checking = False
-                self.sync_rgb()
-                return False
-            GLib.idle_add(_apply)
-        import threading
-        threading.Thread(target=_bg, daemon=True).start()
+        self.sync_rgb()
 
     def sync_rgb(self):
         if getattr(self, "rgb_btn", None):
@@ -258,33 +229,19 @@ class Hub(Adw.Application):
         self.save_cfg()
         self.sync_rgb()
 
-        orb_dir = f"{HOME}/.config/OpenRGB"
-        os.makedirs(orb_dir, exist_ok=True)
-        on_p = f"{orb_dir}/on.orp"
+        on_p = os.path.expanduser("~/.config/OpenRGB/on.orp")
 
         def _bg_toggle(is_on):
             if not is_on:
-                # Only save on.orp if devices are NOT currently all-black
-                try:
-                    out = subprocess.check_output(["openrgb", "--list-devices"], text=True, stderr=subprocess.DEVNULL, timeout=2.5)
-                    if out.strip() and not self._out_is_black(out):
-                        subprocess.run(["openrgb", "--save-profile", on_p], stderr=subprocess.DEVNULL)
-                except Exception:
-                    pass
-                subprocess.run(["openrgb", "--mode", "static", "--color", "000000"], stderr=subprocess.DEVNULL)
+                # Save current lighting as profile "on" before setting Static 000000
+                subprocess.run(["openrgb", "--save-profile", "on"], stderr=subprocess.DEVNULL)
+                subprocess.run(["openrgb", "--mode", "Static", "--color", "000000"], stderr=subprocess.DEVNULL)
             else:
                 if os.path.exists(on_p):
-                    subprocess.run(["openrgb", "-p", on_p], stderr=subprocess.DEVNULL)
-                # Verify devices actually lit up; if still black (e.g. on.orp was saved while black), apply accent Static color
-                try:
-                    out = subprocess.check_output(["openrgb", "--list-devices"], text=True, stderr=subprocess.DEVNULL, timeout=2.5)
-                    if out.strip() and self._out_is_black(out):
-                        if os.path.exists(on_p):
-                            os.remove(on_p)
-                        hx = ACCENTS.get(self.cfg.get("accent", "Lavender"), ("", "#b4befe"))[1].lstrip("#")
-                        subprocess.run(["openrgb", "--mode", "static", "--color", hx], stderr=subprocess.DEVNULL)
-                except Exception:
-                    pass
+                    subprocess.run(["openrgb", "-p", "on"], stderr=subprocess.DEVNULL)
+                else:
+                    hx = ACCENTS.get(self.cfg.get("accent", "Lavender"), ("", "#b4befe"))[1].lstrip("#")
+                    subprocess.run(["openrgb", "--mode", "Static", "--color", hx], stderr=subprocess.DEVNULL)
 
         import threading
         threading.Thread(target=_bg_toggle, args=(turn_on,), daemon=True).start()
