@@ -24,8 +24,13 @@ if pids:
     if shutil.which("notify-send"):
         subprocess.Popen(["notify-send", "Media Hub", "Recording saved to ~/Videos/Recordings"])
 else:
-    mon = "screen"
-    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") and shutil.which("hyprctl"):
+    hide_cap = True
+    try:
+        hide_cap = bool(json.load(open(os.path.expanduser("~/.cache/media_hub_v2.json"))).get("hide_capture", True))
+    except Exception:
+        pass
+    mon = "portal" if hide_cap else "screen"
+    if not hide_cap and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") and shutil.which("hyprctl"):
         try:
             mons = json.loads(subprocess.check_output(["hyprctl", "-j", "monitors"], text=True, stderr=subprocess.DEVNULL))
             focused = [m["name"] for m in mons if m.get("focused")]

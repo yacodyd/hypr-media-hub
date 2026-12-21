@@ -1199,7 +1199,7 @@ class Hub(Adw.Application):
             ("Include Mic in Clips", "mic", lambda st: (self.cfg.update({"mic": st}), self.save_cfg(), self.restart_buf())),
             ("Stats HUD Click-Through", "clickthrough", lambda st: (self.cfg.update({"clickthrough": st}), self.save_cfg(), self.apply_ct())),
             ("Automatically open stats when gaming", "auto_stats_game", lambda st: (self.cfg.update({"auto_stats_game": st}), self.save_cfg())),
-            ("Hide Overlay from Screen Share", "hide_capture", lambda st: (self.cfg.update({"hide_capture": st}), self.save_cfg(), self.write_hypr_conf(reload_hypr=True))),
+            ("Hide Overlay from Screen Share", "hide_capture", lambda st: (self.cfg.update({"hide_capture": st}), self.save_cfg(), self.write_hypr_conf(reload_hypr=True), self.restart_buf())),
             ("Pause Update Notifications", "pause_update_notif", lambda st: (self.cfg.update({"pause_update_notif": st}), self.save_cfg())),
         ]:
             sr = Gtk.Box(spacing=8)
@@ -1536,7 +1536,7 @@ class Hub(Adw.Application):
         self.win = w
 
     def _spawn_recorder(self, out):
-        mon = "portal" if IS_GNOME else self.monitor_name()
+        mon = "portal" if (IS_GNOME or self.cfg.get("hide_capture", True)) else self.monitor_name()
         has_fp = False
         if not shutil.which("gpu-screen-recorder") and shutil.which("flatpak"):
             has_fp = subprocess.run(["flatpak", "info", "com.dec05eba.gpu_screen_recorder"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
