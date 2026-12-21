@@ -428,9 +428,8 @@ class Hub(Adw.Application):
         box.set_size_request(330, -1)
 
         box.append(Gtk.Label(label="Press your key combination now...", css_classes=["sec"]))
-        rec_lbl = Gtk.Label(label=self.cfg.get(cfg_key, default_val), css_classes=["lbl"])
-        rec_lbl.set_margin_top(6); rec_lbl.set_margin_bottom(6)
-        state_holder = {"combo": self.cfg.get(cfg_key, default_val)}
+        rec_btn = Gtk.Button(label=self.cfg.get(cfg_key, default_val), css_classes=["chip", "chip-on"], can_focus=True)
+        state_holder = {"combo": self.cfg.get(cfg_key, default_val), "super_down": False}
 
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         save_b = Gtk.Button(label="Save Bind", css_classes=["chip", "chip-on"], hexpand=True)
@@ -446,15 +445,19 @@ class Hub(Adw.Application):
             if keyval == Gdk.KEY_Escape:
                 sw.destroy()
                 return True
+            if keyval in (Gdk.KEY_Super_L, Gdk.KEY_Super_R, Gdk.KEY_Meta_L, Gdk.KEY_Meta_R):
+                state_holder["super_down"] = True
+                return True
             mod_names = {
-                Gdk.KEY_Super_L, Gdk.KEY_Super_R, Gdk.KEY_Control_L, Gdk.KEY_Control_R,
+                Gdk.KEY_Control_L, Gdk.KEY_Control_R,
                 Gdk.KEY_Alt_L, Gdk.KEY_Alt_R, Gdk.KEY_Shift_L, Gdk.KEY_Shift_R,
-                Gdk.KEY_Meta_L, Gdk.KEY_Meta_R, Gdk.KEY_ISO_Level3_Shift
+                Gdk.KEY_ISO_Level3_Shift
             }
             if keyval in mod_names:
                 return True
+
             mods = []
-            if state & Gdk.ModifierType.SUPER_MASK:
+            if state_holder["super_down"] or (state & (Gdk.ModifierType.SUPER_MASK | Gdk.ModifierType.META_MASK)):
                 mods.append("SUPER")
             if state & Gdk.ModifierType.CONTROL_MASK:
                 mods.append("CONTROL")
@@ -463,7 +466,6 @@ class Hub(Adw.Application):
             if state & Gdk.ModifierType.SHIFT_MASK:
                 mods.append("SHIFT")
 
-            # Resolve base unshifted keyval from hardware keycode
             base_kv = keyval
             disp = Gdk.Display.get_default()
             if disp:
@@ -474,20 +476,27 @@ class Hub(Adw.Application):
             if kname:
                 combo = " + ".join(mods + [kname]) if mods else kname
                 state_holder["combo"] = combo
-                rec_lbl.set_text(combo)
+                rec_btn.set_label(combo)
             return True
+
+        def _on_release(_, keyval, keycode, state):
+            if keyval in (Gdk.KEY_Super_L, Gdk.KEY_Super_R, Gdk.KEY_Meta_L, Gdk.KEY_Meta_R):
+                state_holder["super_down"] = False
+            return False
 
         kc = Gtk.EventControllerKey()
         kc.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         kc.connect("key-pressed", _on_key)
-        sw.add_controller(kc)
+        kc.connect("key-released", _on_release)
+        rec_btn.add_controller(kc)
 
         save_b.connect("clicked", _commit)
         cancel_b.connect("clicked", lambda *_: sw.destroy())
         row.append(save_b); row.append(cancel_b)
-        box.append(rec_lbl); box.append(row)
+        box.append(rec_btn); box.append(row)
         sw.set_child(box)
         sw.present()
+        rec_btn.grab_focus()
 
     def check_for_updates(self, btn):
         if getattr(btn, "_upd_repo", None):
