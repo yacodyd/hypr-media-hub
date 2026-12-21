@@ -1542,11 +1542,12 @@ class Hub(Adw.Application):
             has_fp = subprocess.run(["flatpak", "info", "com.dec05eba.gpu_screen_recorder"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
         if shutil.which("gpu-screen-recorder") or has_fp:
             gsr = ["gpu-screen-recorder"] if shutil.which("gpu-screen-recorder") else ["flatpak", "run", "com.dec05eba.gpu_screen_recorder"]
-            p = subprocess.Popen(gsr + ["-w", mon, "-f", "60", "-a", "default_output", "-c", "mp4", "-o", out], stderr=subprocess.PIPE, text=True)
+            portal_args = ["-restore-portal-session", "yes"] if mon == "portal" else []
+            p = subprocess.Popen(gsr + ["-w", mon] + portal_args + ["-f", "60", "-a", "default_output", "-c", "mp4", "-o", out], stderr=subprocess.PIPE, text=True)
             time.sleep(0.35)
             if p.poll() is not None:
                 # Retry with portal or without audio if hardware/audio device failed
-                p2 = subprocess.Popen(gsr + ["-w", "portal", "-f", "60", "-c", "mp4", "-o", out], stderr=subprocess.PIPE, text=True)
+                p2 = subprocess.Popen(gsr + ["-w", "portal", "-restore-portal-session", "yes", "-f", "60", "-c", "mp4", "-o", out], stderr=subprocess.PIPE, text=True)
                 time.sleep(0.35)
                 if p2.poll() is not None:
                     err = (p2.stderr.read() or p.stderr.read() or "").strip().splitlines()
