@@ -547,6 +547,17 @@ class Hub(Adw.Application):
             self.stats_btn.remove_css_class("on")
             self.stats_win.set_visible(False)
 
+    def _audio_arg(self):
+        if self.cfg.get("mic", False):
+            try:
+                r=subprocess.run(["pactl","get-default-source"],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,timeout=1.0)
+                src=(r.stdout or "").strip()
+                if r.returncode==0 and src and "monitor" not in src.lower():
+                    return "default_output|default_input"
+            except Exception:
+                pass
+        return "default_output"
+
     def restart_buf(self):
         for d in glob.glob("/proc/[0-9]*"):
             try:
