@@ -47,17 +47,17 @@ USE_LS = bool(LS and LS.is_supported())
 HYPR_INC = os.path.expanduser("~/.config/hypr/hypr-media-hub.conf")
 
 def notify(msg):
+    if shutil.which("notify-send"):
+        subprocess.Popen(["notify-send", "-a", "Hypr Media Hub", "Hypr Media Hub", msg])
+        return
     app = Gio.Application.get_default()
     if app is not None:
         try:
             n = Gio.Notification.new("Hypr Media Hub")
             n.set_body(msg)
             app.send_notification("hmh-msg", n)
-            return
         except Exception:
             pass
-    if shutil.which("notify-send"):
-        subprocess.Popen(["notify-send", "Hypr Media Hub", msg])
 
 def monitor_geometry():
     disp = Gdk.Display.get_default()
@@ -136,7 +136,7 @@ def install_recommended_in_terminal(pkg_key):
         ("wezterm", ["start", "--", "bash", "-c", shell_cmd]),
         ("gnome-terminal", ["--", "bash", "-c", shell_cmd]),
         ("konsole", ["-e", "bash", "-c", shell_cmd]),
-        ("ptyxis", ["--", "bash", "-c", shell_cmd]),
+        ("ptyxis", ["--new-window", "--", "bash", "-c", shell_cmd]),
         ("xterm", ["-e", "bash", "-c", shell_cmd]),
     ]:
         if shutil.which(term):
