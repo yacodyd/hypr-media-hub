@@ -42,6 +42,7 @@ ACCENTS = {
 
 IS_HYPR = bool(os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"))
 IS_SWAY = bool(os.environ.get("SWAYSOCK"))
+IS_GNOME = "GNOME" in os.environ.get("XDG_CURRENT_DESKTOP", "").upper()
 USE_LS = bool(LS and LS.is_supported())
 HYPR_INC = os.path.expanduser("~/.config/hypr/hypr-media-hub.conf")
 
@@ -560,6 +561,46 @@ class Hub(Adw.Application):
                     subprocess.run(["hyprctl", "keyword", "unbind", f"{m}, {key}"], stderr=subprocess.DEVNULL)
                     subprocess.run(["hyprctl", "keyword", "bind", f"{m}, {key}, exec, {cmd}"], stderr=subprocess.DEVNULL)
 
+    def _sync_gnome_shortcuts(self):
+        if not (IS_GNOME and shutil.which("gsettings")):
+            return
+        def _to_gnome_accel(b_str):
+            pts = [x.strip().upper() for x in b_str.split("+") if x.strip()]
+            if not pts:
+                return ""
+            key = pts[-1].lower()
+            mods = ""
+            for m in pts[:-1]:
+                if m in ("SUPER", "META"): mods += "<Super>"
+                elif m in ("CTRL", "CONTROL"): mods += "<Control>"
+                elif m == "ALT": mods += "<Alt>"
+                elif m == "SHIFT": mods += "<Shift>"
+            return f"{mods}{key}"
+
+        entries = [
+            ("hmh-bar", "Hypr Media Hub — Toggle Bar", f"{HOME}/.local/bin/hypr-media-hub", _to_gnome_accel(self.cfg.get("shortcut", "SUPER + G"))),
+            ("hmh-clip", "Hypr Media Hub — Save Clip", f"{HOME}/.local/bin/hypr-clip-save", _to_gnome_accel(self.cfg.get("clip_shortcut", "SUPER + ALT + G"))),
+            ("hmh-rec", "Hypr Media Hub — Toggle Record", f"{HOME}/.local/bin/hypr-rec-toggle", _to_gnome_accel(self.cfg.get("rec_shortcut", "SUPER + ALT + R"))),
+        ]
+        base_schema = "org.gnome.settings-daemon.plugins.media-keys"
+        item_schema = f"{base_schema}.custom-keybinding"
+        try:
+            cur_raw = subprocess.check_output(["gsettings", "get", base_schema, "custom-keybindings"], text=True, stderr=subprocess.DEVNULL).strip()
+            paths = []
+            if cur_raw.startswith("[") and cur_raw != "@as []":
+                paths = [p.strip().strip(chr(39) + chr(34)) for p in cur_raw[1:-1].split(",") if p.strip()]
+            for slug, name, cmd, accel in entries:
+                p = f"/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/{slug}/"
+                if p not in paths:
+                    paths.append(p)
+                subprocess.run(["gsettings", "set", f"{item_schema}:{p}", "name", name], stderr=subprocess.DEVNULL)
+                subprocess.run(["gsettings", "set", f"{item_schema}:{p}", "command", cmd], stderr=subprocess.DEVNULL)
+                subprocess.run(["gsettings", "set", f"{item_schema}:{p}", "binding", accel], stderr=subprocess.DEVNULL)
+            arr_str = "[" + ", ".join(f"'{p}'" for p in paths) + "]"
+            subprocess.run(["gsettings", "set", base_schema, "custom-keybindings", arr_str], stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
+
     def apply_shortcut(self, kind, new_bind):
         new_bind = new_bind.strip().upper().replace("CTRL", "CONTROL")
         if not new_bind:
@@ -572,6 +613,9 @@ class Hub(Adw.Application):
         if btn:
             btn.set_label(new_bind)
 
+        if IS_GNOME:
+            self._sync_gnome_shortcuts()
+            return
         if not (IS_HYPR and shutil.which("hyprctl")):
             return
 
@@ -1035,19 +1079,21 @@ class Hub(Adw.Application):
             rev.set_child(pbox)
             body.append(rev)
 
-        body.append(Gtk.Label(label="SHORTCUTS", css_classes=["sec"], halign=Gtk.Align.START))
-        for lbl_txt, kind, cfg_k, d_val in [
-            ("Toggle Bar", "bar", "shortcut", "SUPER + G"),
-            ("Save Clip", "clip", "clip_shortcut", "SUPER + ALT + G"),
-            ("Toggle Record", "rec", "rec_shortcut", "SUPER + ALT + R"),
-        ]:
-            r = Gtk.Box(spacing=8)
-            r.append(Gtk.Label(label=lbl_txt, css_classes=["lbl"], hexpand=True, halign=Gtk.Align.START))
-            b = Gtk.Button(label=self.cfg.get(cfg_k, d_val), css_classes=["chip", "chip-on"])
-            b.connect("clicked", lambda _, k=kind: self.open_shortcut_picker(k))
-            setattr(self, f"sc_btn_{kind}", b)
-            r.append(b)
-            body.append(r)
+        if IS_HYPR or IS_GNOME:
+            body.append(Gtk.Label(label="SHORTCUTS", css_classes=["sec"], halign=Gtk.Align.START))
+        if IS_HYPR or IS_GNOME:
+            for lbl_txt, kind, cfg_k, d_val in [
+                ("Toggle Bar", "bar", "shortcut", "SUPER + G"),
+                ("Save Clip", "clip", "clip_shortcut", "SUPER + ALT + G"),
+                ("Toggle Record", "rec", "rec_shortcut", "SUPER + ALT + R"),
+            ]:
+                r = Gtk.Box(spacing=8)
+                r.append(Gtk.Label(label=lbl_txt, css_classes=["lbl"], hexpand=True, halign=Gtk.Align.START))
+                b = Gtk.Button(label=self.cfg.get(cfg_k, d_val), css_classes=["chip", "chip-on"])
+                b.connect("clicked", lambda _, k=kind: self.open_shortcut_picker(k))
+                setattr(self, f"sc_btn_{kind}", b)
+                r.append(b)
+                body.append(r)
 
         missing_apps = []
         if not has_gsr():
@@ -1232,7 +1278,7 @@ class Hub(Adw.Application):
         self.set_btn.connect("clicked", lambda *_: self.toggle_settings())
         dock.append(self.set_btn)
 
-        self.apply_vis(); self.tick_rec(); self.refresh_rgb_async(); self.apply_capture_rules()
+        self.apply_vis(); self.tick_rec(); self.refresh_rgb_async(); self.apply_capture_rules(); self._sync_gnome_shortcuts()
         if self.cfg.get("x", -1) < 0 or self.cfg.get("sx", -1) < 0:
             GLib.idle_add(lambda: (self.reset_pos(), False)[1])
         if self.cfg["stats_on"]:
