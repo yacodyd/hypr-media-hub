@@ -163,4 +163,59 @@ source = ~/.config/hypr/hypr-media-hub.conf
     fi
 fi
 
+if command -v gnome-shell &>/dev/null; then
+    EXT_DIR="$HOME/.local/share/gnome-shell/extensions/hypr-media-hub-ontop@yacodyd"
+    mkdir -p "$EXT_DIR"
+    cat <<EOF > "$EXT_DIR/metadata.json"
+{
+  "uuid": "hypr-media-hub-ontop@yacodyd",
+  "name": "Hypr Media Hub Always-On-Top",
+  "description": "Keeps Hypr Media Hub overlays above other windows on GNOME",
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51", "52"]
+}
+EOF
+    cat <<EOF > "$EXT_DIR/extension.js"
+import Meta from 'gi://Meta';
+import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+
+export default class HyprMediaHubOnTop extends Extension {
+    _promote(win) {
+        if (!win) return;
+        const t = win.get_title() || '';
+        if (t === 'Media Hub' || t === 'Hub Settings' || t === 'Stats HUD') {
+            Meta.later_add(Meta.LaterType.BEFORE_REDRAW, () => {
+                try { win.make_above(); win.stick(); } catch (e) {}
+                return false;
+            });
+        }
+    }
+    _watch(win) {
+        if (!win || win._hmhWatched) return;
+        win._hmhWatched = true;
+        this._promote(win);
+        win.connect('notify::title', () => this._promote(win));
+        const actor = win.get_compositor_private();
+        if (actor) {
+            actor.connect('first-frame', () => this._promote(win));
+        }
+    }
+    enable() {
+        for (const actor of global.get_window_actors()) {
+            this._watch(actor.meta_window);
+        }
+        this._id = global.display.connect('window-created', (_d, win) => this._watch(win));
+    }
+    disable() {
+        if (this._id) {
+            global.display.disconnect(this._id);
+            this._id = null;
+        }
+    }
+}
+EOF
+    gsettings set org.gnome.shell disable-user-extensions false 2>/dev/null || true
+    gsettings set org.gnome.shell disable-extension-version-validation true 2>/dev/null || true
+    gnome-extensions enable hypr-media-hub-ontop@yacodyd 2>/dev/null || true
+fi
+
 echo "Done!"
