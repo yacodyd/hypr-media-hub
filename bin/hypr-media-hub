@@ -1279,6 +1279,8 @@ class Hub(Adw.Application):
         dock.append(self.set_btn)
 
         self.apply_vis(); self.tick_rec(); self.refresh_rgb_async(); self.apply_capture_rules(); self._sync_gnome_shortcuts()
+        if IS_GNOME:
+            notify("It is expected for Hypr Media Hub to not work as intended on GNOME.")
         if self.cfg.get("x", -1) < 0 or self.cfg.get("sx", -1) < 0:
             GLib.idle_add(lambda: (self.reset_pos(), False)[1])
         if self.cfg["stats_on"]:
