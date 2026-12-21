@@ -968,8 +968,6 @@ class Hub(Adw.Application):
         dock.append(self.set_btn)
 
         self.apply_vis(); self.tick_rec(); self.refresh_rgb_async(); self.apply_capture_rules()
-        for k_kind, c_key, d_v in [("bar","shortcut","SUPER + G"),("clip","clip_shortcut","SUPER + ALT + G"),("rec","rec_shortcut","SUPER + ALT + R")]:
-            self.apply_shortcut(k_kind, self.cfg.get(c_key, d_v))
         if self.cfg["stats_on"]:
             self.tick_stats(); self.stats_win.set_visible(True); self.stats_win.present()
 
