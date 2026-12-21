@@ -486,6 +486,34 @@ class Hub(Adw.Application):
         ent.grab_focus()
 
     def check_for_updates(self, btn):
+        if getattr(btn, "_upd_repo", None):
+            repo = btn._upd_repo
+            btn.set_label("Updating...")
+            btn.set_sensitive(False)
+
+            def _apply_worker():
+                try:
+                    subprocess.run(["git", "-C", repo, "fetch", "origin", "main"], timeout=10, check=True, stderr=subprocess.DEVNULL)
+                    subprocess.run(["git", "-C", repo, "reset", "--hard", "origin/main"], timeout=10, check=True, stderr=subprocess.DEVNULL)
+                    os.makedirs(f"{HOME}/.local/bin", exist_ok=True)
+                    os.makedirs(f"{HOME}/.local/share/hypr-media-hub", exist_ok=True)
+                    for fn in ("hypr-media-hub", "hypr-clip-save", "hypr-rec-toggle"):
+                        src_f = f"{repo}/bin/{fn}"
+                        dst_f = f"{HOME}/.local/bin/{fn}"
+                        if os.path.exists(src_f):
+                            shutil.copy(src_f, dst_f)
+                            os.chmod(dst_f, 0o755)
+                    if os.path.exists(f"{repo}/share/style.css"):
+                        shutil.copy(f"{repo}/share/style.css", f"{HOME}/.local/share/hypr-media-hub/style.css")
+                    subprocess.Popen(["notify-send", "Hypr Media Hub", "Updated! Restarting..."])
+                    os.execv(f"{HOME}/.local/bin/hypr-media-hub", [f"{HOME}/.local/bin/hypr-media-hub", "--hidden"])
+                except Exception as e:
+                    GLib.idle_add(lambda: (btn.set_label("Update failed"), btn.set_sensitive(True), False)[2])
+
+            import threading
+            threading.Thread(target=_apply_worker, daemon=True).start()
+            return
+
         btn.set_label("Checking...")
         btn.set_sensitive(False)
 
@@ -500,32 +528,22 @@ class Hub(Adw.Application):
             has_upd = False
             if repo:
                 try:
-                    subprocess.run(["git", "-C", repo, "fetch", "--quiet"], timeout=8, stderr=subprocess.DEVNULL)
-                    cnt = subprocess.check_output(["git", "-C", repo, "rev-list", "HEAD..@{u}", "--count"], text=True, stderr=subprocess.DEVNULL).strip()
+                    subprocess.run(["git", "-C", repo, "fetch", "origin", "main"], timeout=8, stderr=subprocess.DEVNULL)
+                    cnt = subprocess.check_output(["git", "-C", repo, "rev-list", "HEAD..origin/main", "--count"], text=True, stderr=subprocess.DEVNULL).strip()
                     if cnt.isdigit() and int(cnt) > 0:
-                        msg = f"Update ({cnt}) — Install"
+                        msg = f"Update ({cnt}) — Click to Install"
                         has_upd = True
                     else:
                         msg = "Up to date"
                 except Exception:
                     msg = "No git remote set"
-            else:
-                try:
-                    out = subprocess.check_output(["checkupdates"], text=True, stderr=subprocess.DEVNULL, timeout=10)
-                    pkgs = [l for l in out.splitlines() if any(k in l for k in ("gpu-screen-recorder", "mangohud", "gtk4-layer-shell", "openrgb"))]
-                    msg = f"{len(pkgs)} pkg update(s)" if pkgs else "Up to date"
-                except Exception:
-                    msg = "Up to date"
 
             def _done():
                 btn.set_label(msg)
                 btn.set_sensitive(True)
                 if has_upd and repo:
                     btn.add_css_class("chip-on")
-                    def _do_pull(*_):
-                        btn.set_label("Updating...")
-                        subprocess.Popen(["sh", "-c", f"git -C {repo} pull && cd {repo} && ./install.sh && notify-send 'Hypr Media Hub' 'Updated! Restarting...' && pkill -f media-menu; {HOME}/.local/bin/media-menu --hidden &"])
-                    btn.connect("clicked", _do_pull)
+                    btn._upd_repo = repo
                 return False
 
             GLib.idle_add(_done)
