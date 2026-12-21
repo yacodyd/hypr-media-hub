@@ -78,8 +78,8 @@ def monitor_geometry():
             pass
     return 1920, 1080
 
-def has_gsr():
-    if shutil.which("gpu-screen-recorder") or shutil.which("wf-recorder"):
+def has_gsr_only():
+    if shutil.which("gpu-screen-recorder"):
         return True
     if shutil.which("flatpak"):
         try:
@@ -88,6 +88,9 @@ def has_gsr():
         except Exception:
             pass
     return False
+
+def has_any_recorder():
+    return has_gsr_only() or bool(shutil.which("wf-recorder"))
 
 def install_recommended_in_terminal(pkg_key):
     cmds = {
@@ -107,6 +110,13 @@ def install_recommended_in_terminal(pkg_key):
             "elif command -v zypper >/dev/null; then sudo zypper install -y wf-recorder; "
             "elif command -v xbps-install >/dev/null; then sudo xbps-install -Sy wf-recorder; fi; "
             "fi; fi"
+        ),
+        "wf-recorder": (
+            "if command -v pacman >/dev/null; then sudo pacman -S --needed wf-recorder; "
+            "elif command -v dnf >/dev/null; then sudo dnf install -y wf-recorder; "
+            "elif command -v apt >/dev/null; then sudo apt update && sudo apt install -y wf-recorder; "
+            "elif command -v zypper >/dev/null; then sudo zypper install -y wf-recorder; "
+            "elif command -v xbps-install >/dev/null; then sudo xbps-install -Sy wf-recorder; fi"
         ),
         "mangohud": (
             "if command -v pacman >/dev/null; then sudo pacman -S --needed mangohud lib32-mangohud; "
@@ -1171,8 +1181,10 @@ class Hub(Adw.Application):
                 body.append(r)
 
         missing_apps = []
-        if not has_gsr():
-            missing_apps.append(("Install gpu-screen-recorder", "gsr"))
+        if not has_gsr_only():
+            missing_apps.append(("Install gpu-screen-recorder (Clips & Rec)", "gsr"))
+        if not has_any_recorder():
+            missing_apps.append(("Install wf-recorder (Lightweight Rec)", "wf-recorder"))
         if not shutil.which("mangohud"):
             missing_apps.append(("Install MangoHud (FPS)", "mangohud"))
         if not shutil.which("mpv"):
