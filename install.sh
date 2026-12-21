@@ -64,22 +64,23 @@ install_optional() {
 
     read -r -p "  • Install gpu-screen-recorder (instant replay clips & screen recording)? [Y/n]: " ans_gsr
     if [[ ! "$ans_gsr" =~ ^[Nn]$ ]]; then
+        gsr_ok=0
         if command -v pacman &>/dev/null || command -v zypper &>/dev/null || command -v xbps-install &>/dev/null; then
-            pkg_install gpu-screen-recorder
+            pkg_install gpu-screen-recorder && gsr_ok=1 || gsr_ok=0
         elif command -v dnf &>/dev/null; then
-            sudo dnf install -y gpu-screen-recorder 2>/dev/null || {
-                sudo dnf install -y flatpak
-                flatpak remote-add --if-not-exists flathub https://flathub.org
-                flatpak install -y flathub com.dec05eba.gpu_screen_recorder
-            }
+            (sudo dnf install -y gpu-screen-recorder || (sudo dnf install -y flatpak && flatpak remote-add --if-not-exists flathub https://flathub.org && flatpak install -y flathub com.dec05eba.gpu_screen_recorder)) && gsr_ok=1 || gsr_ok=0
         elif command -v apt &>/dev/null; then
-            sudo apt install -y gpu-screen-recorder 2>/dev/null || {
-                sudo apt install -y flatpak
-                flatpak remote-add --if-not-exists flathub https://flathub.org
-                flatpak install -y flathub com.dec05eba.gpu_screen_recorder
-            }
+            (sudo apt install -y gpu-screen-recorder || (sudo apt install -y flatpak && flatpak remote-add --if-not-exists flathub https://flathub.org && flatpak install -y flathub com.dec05eba.gpu_screen_recorder)) && gsr_ok=1 || gsr_ok=0
         else
-            pkg_install gpu-screen-recorder
+            pkg_install gpu-screen-recorder && gsr_ok=1 || gsr_ok=0
+        fi
+
+        if [[ "$gsr_ok" -eq 0 ]]; then
+            echo ""
+            read -r -p "gpu-screen-recorder cannot be installed on your device. Would you like to install wf-recorder instead? [Y/n]: " ans_wf
+            if [[ ! "$ans_wf" =~ ^[Nn]$ ]]; then
+                pkg_install wf-recorder || true
+            fi
         fi
     fi
 

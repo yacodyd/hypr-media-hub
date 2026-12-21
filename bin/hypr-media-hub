@@ -79,7 +79,7 @@ def monitor_geometry():
     return 1920, 1080
 
 def has_gsr():
-    if shutil.which("gpu-screen-recorder"):
+    if shutil.which("gpu-screen-recorder") or shutil.which("wf-recorder"):
         return True
     if shutil.which("flatpak"):
         try:
@@ -92,11 +92,21 @@ def has_gsr():
 def install_recommended_in_terminal(pkg_key):
     cmds = {
         "gsr": (
-            "if command -v pacman >/dev/null; then sudo pacman -S --needed gpu-screen-recorder; "
-            "elif command -v zypper >/dev/null; then sudo zypper install -y gpu-screen-recorder; "
-            "elif command -v xbps-install >/dev/null; then sudo xbps-install -Sy gpu-screen-recorder; "
-            "elif command -v dnf >/dev/null; then sudo dnf install -y gpu-screen-recorder || (sudo dnf install -y flatpak && flatpak remote-add --if-not-exists flathub https://flathub.org && flatpak install -y flathub com.dec05eba.gpu_screen_recorder); "
-            "elif command -v apt >/dev/null; then sudo apt update && (sudo apt install -y gpu-screen-recorder || (sudo apt install -y flatpak && flatpak remote-add --if-not-exists flathub https://flathub.org && flatpak install -y flathub com.dec05eba.gpu_screen_recorder)); fi"
+            "gsr_ok=0; "
+            "if command -v pacman >/dev/null; then sudo pacman -S --needed gpu-screen-recorder && gsr_ok=1; "
+            "elif command -v zypper >/dev/null; then sudo zypper install -y gpu-screen-recorder && gsr_ok=1; "
+            "elif command -v xbps-install >/dev/null; then sudo xbps-install -Sy gpu-screen-recorder && gsr_ok=1; "
+            "elif command -v dnf >/dev/null; then (sudo dnf install -y gpu-screen-recorder || (sudo dnf install -y flatpak && flatpak remote-add --if-not-exists flathub https://flathub.org && flatpak install -y flathub com.dec05eba.gpu_screen_recorder)) && gsr_ok=1; "
+            "elif command -v apt >/dev/null; then sudo apt update && (sudo apt install -y gpu-screen-recorder || (sudo apt install -y flatpak && flatpak remote-add --if-not-exists flathub https://flathub.org && flatpak install -y flathub com.dec05eba.gpu_screen_recorder)) && gsr_ok=1; fi; "
+            "if [ $gsr_ok -eq 0 ]; then "
+            "echo; read -r -p 'gpu-screen-recorder cannot be installed on your device. Would you like to install wf-recorder instead? [Y/n]: ' ans_wf; "
+            "if [[ ! $ans_wf =~ ^[Nn]$ ]]; then "
+            "if command -v pacman >/dev/null; then sudo pacman -S --needed wf-recorder; "
+            "elif command -v dnf >/dev/null; then sudo dnf install -y wf-recorder; "
+            "elif command -v apt >/dev/null; then sudo apt install -y wf-recorder; "
+            "elif command -v zypper >/dev/null; then sudo zypper install -y wf-recorder; "
+            "elif command -v xbps-install >/dev/null; then sudo xbps-install -Sy wf-recorder; fi; "
+            "fi; fi"
         ),
         "mangohud": (
             "if command -v pacman >/dev/null; then sudo pacman -S --needed mangohud lib32-mangohud; "
@@ -1368,9 +1378,19 @@ class Hub(Adw.Application):
             notify("Recording saved to ~/Videos/Recordings")
         else:
             out = os.path.join(RECS_DIR, f"rec_{time.strftime('%Y-%m-%d_%H-%M-%S')}.mp4")
-            gsr = ["gpu-screen-recorder"] if shutil.which("gpu-screen-recorder") else ["flatpak", "run", "com.dec05eba.gpu_screen_recorder"]
-            subprocess.Popen(gsr + [ "-w", self.monitor_name(), "-f", "60", "-a", "default_output", "-c", "mp4", "-o", out])
-            notify(f"Recording started ({self.monitor_name()})")
+            mon = self.monitor_name()
+            has_fp = False
+            if not shutil.which("gpu-screen-recorder") and shutil.which("flatpak"):
+                has_fp = subprocess.run(["flatpak", "info", "com.dec05eba.gpu_screen_recorder"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+            if shutil.which("gpu-screen-recorder") or has_fp:
+                gsr = ["gpu-screen-recorder"] if shutil.which("gpu-screen-recorder") else ["flatpak", "run", "com.dec05eba.gpu_screen_recorder"]
+                subprocess.Popen(gsr + ["-w", mon, "-f", "60", "-a", "default_output", "-c", "mp4", "-o", out])
+            elif shutil.which("wf-recorder"):
+                wf = ["wf-recorder", "-a", "-f", out]
+                if mon != "screen":
+                    wf += ["-o", mon]
+                subprocess.Popen(wf)
+            notify(f"Recording started ({mon})")
         GLib.timeout_add(450, lambda: (self.tick_rec(), False)[1])
 
     def play_last(self, folder, pat):

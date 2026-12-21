@@ -9,7 +9,8 @@ for pid in os.listdir("/proc"):
     if pid.isdigit():
         try:
             cmdline = open(f"/proc/{pid}/cmdline", "rb").read().decode(errors="ignore")
-            if "gpu-screen-recorder" in cmdline and "-r" not in cmdline.split(chr(0)):
+            args = cmdline.split(chr(0))
+            if ("gpu-screen-recorder" in cmdline and "-r" not in args) or (args and "wf-recorder" in args[0]):
                 pids.append(int(pid))
         except Exception:
             pass
@@ -32,9 +33,22 @@ else:
         except Exception:
             pass
     out = os.path.join(recs_dir, f"rec_{time.strftime('%Y-%m-%d_%H-%M-%S')}.mp4")
-    gsr_cmd = ["gpu-screen-recorder"] if shutil.which("gpu-screen-recorder") else ["flatpak", "run", "com.dec05eba.gpu_screen_recorder"]
-    subprocess.Popen(gsr_cmd + [
-        "-w", mon, "-f", "60", "-a", "default_output", "-c", "mp4", "-o", out
-    ])
+    has_flatpak_gsr = False
+    if not shutil.which("gpu-screen-recorder") and shutil.which("flatpak"):
+        has_flatpak_gsr = subprocess.run(["flatpak", "info", "com.dec05eba.gpu_screen_recorder"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+    if shutil.which("gpu-screen-recorder") or has_flatpak_gsr:
+        gsr_cmd = ["gpu-screen-recorder"] if shutil.which("gpu-screen-recorder") else ["flatpak", "run", "com.dec05eba.gpu_screen_recorder"]
+        subprocess.Popen(gsr_cmd + ["-w", mon, "-f", "60", "-a", "default_output", "-c", "mp4", "-o", out])
+    elif shutil.which("wf-recorder"):
+        wf_cmd = ["wf-recorder", "-a", "-f", out]
+        if mon != "screen":
+            wf_cmd += ["-o", mon]
+        subprocess.Popen(wf_cmd)
+    else:
+        if shutil.which("notify-send"):
+            subprocess.Popen(["notify-send", "Media Hub", "No screen recorder installed"])
+        raise SystemExit(1)
+
     if shutil.which("notify-send"):
         subprocess.Popen(["notify-send", "Media Hub", f"Recording started ({mon})"])
