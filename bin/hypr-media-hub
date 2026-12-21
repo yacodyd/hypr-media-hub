@@ -611,7 +611,11 @@ class Hub(Adw.Application):
             return
         sway_cfg = os.path.expanduser("~/.config/sway/config")
         if not os.path.exists(sway_cfg):
-            return
+            os.makedirs(os.path.dirname(sway_cfg), exist_ok=True)
+            if os.path.exists("/etc/sway/config"):
+                shutil.copy("/etc/sway/config", sway_cfg)
+            else:
+                open(sway_cfg, "w").write("")
         def _to_sway_bind(b_str):
             pts = [x.strip().upper() for x in b_str.split("+") if x.strip()]
             if not pts:
