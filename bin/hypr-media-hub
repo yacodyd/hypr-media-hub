@@ -388,9 +388,9 @@ class Hub(Adw.Application):
         q = chr(34)
         nl = chr(10)
         cmd_map = {
-            "bar": f"{HOME}/.local/bin/media-menu",
-            "clip": os.path.expanduser("~/.local/bin/hypr-clip-save"),
-            "rec": os.path.expanduser("~/.local/bin/hypr-rec-toggle"),
+            "bar": f"{HOME}/.local/bin/hypr-media-hub",
+            "clip": f"{HOME}/.local/bin/hypr-clip-save",
+            "rec": f"{HOME}/.local/bin/hypr-rec-toggle",
         }
         target_cmd = cmd_map[kind]
 
@@ -398,8 +398,6 @@ class Hub(Adw.Application):
         if os.path.exists(lua_p):
             try:
                 needles = [target_cmd, f"hl.bind({q}{old_bind}{q}", f"hl.unbind({q}{old_bind}{q}"] if old_bind else [target_cmd]
-                if kind == "rec":
-                    needles.append("caelestia record")
                 lines = [l for l in open(lua_p).readlines() if not any(n in l for n in needles)]
                 lines.append("hl.unbind(" + q + new_bind + q + ")" + nl)
                 lines.append("hl.bind(" + q + new_bind + q + ", hl.dsp.exec_cmd(" + q + target_cmd + q + "))" + nl)
