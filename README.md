@@ -1,40 +1,28 @@
 # Hypr Media Hub
 
-It runs natively on Wayland (`gtk4` + `gtk4-layer-shell`), sits around ~35 MB of RAM when idle, and stays completely hidden from your clips and recordings while keeping your FPS/stats overlay visible.
+Lightweight Wayland gaming overlay & instant replay bar for **Hyprland** (built with GTK4 + `gtk4-layer-shell`, ~35 MB RAM idle).
 
-> **Note:** It is expected for Hypr Media Hub to not work as intended on GNOME (GNOME Wayland does not support `wlr-layer-shell` for always-on-top overlays). For the intended overlay experience, use a `wlr-layer-shell` compositor such as **Hyprland**, **Sway**, **Niri**, or **Wayfire**.
+<p align="center">
+  <img src="share/screenshots/bar.png" alt="Hypr Media Hub Bar" width="820"><br><br>
+  <img src="share/screenshots/stats-hud.png" alt="Stats HUD" width="460">
+</p>
 
-### What it does
-- **Instant Replay & Recording:** Uses `gpu-screen-recorder` with a RAM replay buffer (30s, 60s, or 120s) so it doesnt chew through your SSD, plus quick full-screen recording and mic toggle.
-- **Draggable Stats HUD:** Shows live FPS (reads silent MangoHud logs), CPU %, RAM, GPU %, and temps. You can drag it wherever you want or turn on click-through mode so it never gets in the way of your mouse.
-- **Hardware RGB Toggle (OpenRGB):** Lets you turn your motherboard, RAM, and fan RGB on or off straight from the bar with one click, no need to keep the OpenRGB GUI open in the background.
-- **Quick Media Controls:** Open your clips/recordings folder or play your last clip right away in `mpv`.
-- **Customizable:** Change accent colors, switch between pill or card styles, tweak opacity, rebind your shortcuts straight from the settings menu, and drag every window where you want it.
+<p align="center">
+  <img src="share/screenshots/settings-top.png" alt="Settings Top" width="380">
+  <img src="share/screenshots/settings-bottom.png" alt="Settings Bottom" width="380">
+</p>
 
-### Install
+> **Compatibility Note:** Designed for bare-metal `wlr-layer-shell` compositors (**Hyprland**, **Sway**, **Niri**, **Wayfire**). Non-`wlroots` desktops (GNOME, KDE) and virtual machines will show an in-app compatibility notice.
 
-If you dont have `git` installed yet, pick your distro:
+### Features
+- **Instant Replay & Recording:** Uses `gpu-screen-recorder` (with automatic `wf-recorder` fallback) for RAM replay buffers (`30s` / `60s` / `120s`), full-screen recordings, and mic toggle.
+- **Draggable Stats HUD:** Live FPS (via silent MangoHud logs), CPU %, RAM, GPU %, and temperatures with optional click-through mode and auto-open during games.
+- **Hardware RGB Control (OpenRGB):** Toggle fan/case RGB on or off, pick custom colors, and adjust brightness in hardware `static` mode with persistent startup state.
+- **Instant Media Playback:** Jump straight to your clips/recordings folders or play the latest clip/recording immediately in `mpv`.
+- **Customizable & Self-Updating:** Switch themes (`Mono`, `Lavender`, `Teal`, `Sky`, `Peach`, `Rose`), toggle pill/card layouts, rebind shortcuts live, install missing extras from **Settings -> Recommended Apps**, and update with one click.
 
-**Arch / CachyOS**
+### Quick Install
 ```bash
-sudo pacman -S git
-```
-
-**Fedora**
-```bash
-sudo dnf install git
-```
-
-**Debian / Ubuntu**
-```bash
-sudo apt install git
-```
-
-Then clone and run the installer:
-```bash
-git clone https://github.com/yacodyd/hypr-media-hub.git
-cd hypr-media-hub
+git clone https://github.com hypr-media-hub
 ./install.sh
 ```
-
-The install script detects your package manager (Arch, Fedora, Debian/Ubuntu, openSUSE, Void, Alpine) and asks if you want to install the required dependencies and recommended extras (`mangohud`, `mpv`, `openrgb`, `gamemode`).
