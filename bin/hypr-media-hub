@@ -774,6 +774,13 @@ class Hub(Adw.Application):
         return ""
 
     def open_shortcut_picker(self, kind="bar"):
+        prev = getattr(self, "sc_picker_win", None)
+        if prev is not None:
+            try:
+                prev.close()
+            except Exception:
+                pass
+            self.sc_picker_win = None
         cfg_key = {"bar": "shortcut", "clip": "clip_shortcut", "rec": "rec_shortcut"}[kind]
         default_val = {"bar": "SUPER + G", "clip": "SUPER + ALT + G", "rec": "SUPER + ALT + R"}[kind]
 
@@ -792,6 +799,7 @@ class Hub(Adw.Application):
         _enter_capture()
 
         sw = self.make_overlay("Record Shortcut", "media-hub-shortcut", self.cfg["sx"] + 20, self.cfg["sy"] + 60)
+        self.sc_picker_win = sw
         sw.connect("destroy", lambda *_: _exit_capture())
         self._ls_kbd(sw, LS.KeyboardMode.EXCLUSIVE)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["panel"])
