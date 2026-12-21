@@ -1369,6 +1369,39 @@ class Hub(Adw.Application):
         w.set_child(dock)
         self.win = w
 
+    def _spawn_recorder(self, out):
+        mon = "portal" if IS_GNOME else self.monitor_name()
+        has_fp = False
+        if not shutil.which("gpu-screen-recorder") and shutil.which("flatpak"):
+            has_fp = subprocess.run(["flatpak", "info", "com.dec05eba.gpu_screen_recorder"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+        if shutil.which("gpu-screen-recorder") or has_fp:
+            gsr = ["gpu-screen-recorder"] if shutil.which("gpu-screen-recorder") else ["flatpak", "run", "com.dec05eba.gpu_screen_recorder"]
+            p = subprocess.Popen(gsr + ["-w", mon, "-f", "60", "-a", "default_output", "-c", "mp4", "-o", out], stderr=subprocess.PIPE, text=True)
+            time.sleep(0.35)
+            if p.poll() is not None:
+                # Retry with portal or without audio if hardware/audio device failed
+                p2 = subprocess.Popen(gsr + ["-w", "portal", "-f", "60", "-c", "mp4", "-o", out], stderr=subprocess.PIPE, text=True)
+                time.sleep(0.35)
+                if p2.poll() is not None:
+                    err = (p2.stderr.read() or p.stderr.read() or "").strip().splitlines()
+                    return False, (err[-1] if err else "gpu-screen-recorder failed to start")
+            return True, mon
+        elif shutil.which("wf-recorder"):
+            base_cmd = ["wf-recorder", "-f", out]
+            if mon not in ("screen", "portal"):
+                base_cmd += ["-o", mon]
+            p = subprocess.Popen(base_cmd + ["-a"], stderr=subprocess.PIPE, text=True)
+            time.sleep(0.35)
+            if p.poll() is not None:
+                # Retry without audio if PipeWire/Pulse audio capture failed
+                p2 = subprocess.Popen(base_cmd, stderr=subprocess.PIPE, text=True)
+                time.sleep(0.35)
+                if p2.poll() is not None:
+                    err = (p2.stderr.read() or p.stderr.read() or "").strip().splitlines()
+                    return False, (err[-1] if err else "wf-recorder failed to start")
+            return True, mon
+        return False, "No screen recorder installed"
+
     def toggle_rec(self):
         pids = self.rec_pids()
         if pids:
@@ -1376,22 +1409,21 @@ class Hub(Adw.Application):
                 try: os.kill(p, signal.SIGINT)
                 except ProcessLookupError: pass
             notify("Recording saved to ~/Videos/Recordings")
-        else:
-            out = os.path.join(RECS_DIR, f"rec_{time.strftime('%Y-%m-%d_%H-%M-%S')}.mp4")
-            mon = self.monitor_name()
-            has_fp = False
-            if not shutil.which("gpu-screen-recorder") and shutil.which("flatpak"):
-                has_fp = subprocess.run(["flatpak", "info", "com.dec05eba.gpu_screen_recorder"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
-            if shutil.which("gpu-screen-recorder") or has_fp:
-                gsr = ["gpu-screen-recorder"] if shutil.which("gpu-screen-recorder") else ["flatpak", "run", "com.dec05eba.gpu_screen_recorder"]
-                subprocess.Popen(gsr + ["-w", mon, "-f", "60", "-a", "default_output", "-c", "mp4", "-o", out])
-            elif shutil.which("wf-recorder"):
-                wf = ["wf-recorder", "-a", "-f", out]
-                if mon != "screen":
-                    wf += ["-o", mon]
-                subprocess.Popen(wf)
-            notify(f"Recording started ({mon})")
-        GLib.timeout_add(450, lambda: (self.tick_rec(), False)[1])
+            GLib.timeout_add(300, lambda: (self.tick_rec(), False)[1])
+            return
+
+        out = os.path.join(RECS_DIR, f"rec_{time.strftime('%Y-%m-%d_%H-%M-%S')}.mp4")
+        def _bg_start():
+            ok, info = self._spawn_recorder(out)
+            def _done():
+                self.tick_rec()
+                if ok:
+                    notify(f"Recording started ({info})")
+                else:
+                    notify(f"Record failed: {info}")
+                return False
+            GLib.idle_add(_done)
+        threading.Thread(target=_bg_start, daemon=True).start()
 
     def play_last(self, folder, pat):
         fs = sorted(glob.glob(f"{folder}/{pat}"), key=os.path.getmtime, reverse=True)
