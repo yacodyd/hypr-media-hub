@@ -160,9 +160,8 @@ def install_recommended_in_terminal(pkg_key):
         ("xterm", ["-e", "bash", "-c", shell_cmd]),
     ]:
         if shutil.which(term):
-            subprocess.Popen([term] + flag, start_new_session=True)
-            return True
-    return False
+            return subprocess.Popen([term] + flag, start_new_session=True)
+    return None
 
 class Hub(Adw.Application):
     def __init__(self, hidden=False):
@@ -1198,10 +1197,32 @@ class Hub(Adw.Application):
             body.append(Gtk.Label(label="RECOMMENDED APPS", css_classes=["sec"], halign=Gtk.Align.START))
             for app_lbl, app_key in missing_apps:
                 abtn = Gtk.Button(label=app_lbl, css_classes=["chip"], hexpand=True)
-                def _on_inst(b, k=app_key):
-                    if install_recommended_in_terminal(k):
-                        b.set_label("Installing in terminal...")
+                def _on_inst(b, k=app_key, orig_lbl=app_lbl):
+                    proc = install_recommended_in_terminal(k)
+                    if proc:
+                        b.set_label("Waiting for terminal...")
                         b.set_sensitive(False)
+                        def _wait_term():
+                            proc.wait()
+                            def _after():
+                                installed_now = (
+                                    (k == "gsr" and has_gsr_only())
+                                    or (k == "wf-recorder" and bool(shutil.which("wf-recorder")))
+                                    or (k == "mangohud" and bool(shutil.which("mangohud")))
+                                    or (k == "mpv" and bool(shutil.which("mpv")))
+                                    or (k == "openrgb" and bool(shutil.which("openrgb")))
+                                    or (k == "gamemode" and bool(shutil.which("gamemoded")))
+                                )
+                                if installed_now:
+                                    b.set_visible(False)
+                                    self.apply_vis()
+                                    notify(f"{orig_lbl.replace('Install ', '')} installed!")
+                                else:
+                                    b.set_label(orig_lbl)
+                                    b.set_sensitive(True)
+                                return False
+                            GLib.idle_add(_after)
+                        threading.Thread(target=_wait_term, daemon=True).start()
                     else:
                         notify("No terminal emulator found to run installer")
                 abtn.connect("clicked", _on_inst)
