@@ -447,8 +447,7 @@ class Hub(Adw.Application):
         default_val = {"bar": "SUPER + G", "clip": "SUPER + ALT + G", "rec": "SUPER + ALT + R"}[kind]
 
         # Enter an empty submap so Hyprland passes SUPER + <key> combos directly to GTK4
-        subprocess.run(["hyprctl", "keyword", "submap", "hmh_rec"], stderr=subprocess.DEVNULL)
-        subprocess.run(["hyprctl", "dispatch", "submap", "hmh_rec"], stderr=subprocess.DEVNULL)
+        subprocess.run(["hyprctl", "--batch", "keyword submap hmh_rec ; keyword bind , F24, submap, reset ; keyword submap reset ; dispatch submap hmh_rec"], stderr=subprocess.DEVNULL)
 
         def _restore_submap():
             subprocess.run(["hyprctl", "dispatch", "submap", "reset"], stderr=subprocess.DEVNULL)
