@@ -1137,6 +1137,7 @@ class Hub(Adw.Application):
         self._last_toggle_ts = now
 
         if not getattr(self, "win", None):
+            self.hold()
             self.build_ui()
             self.win.set_visible(True)
             self.win.present()
