@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import os, signal, subprocess, time
+import json, os, signal, shutil, subprocess, time
 
 lock_f = "/tmp/hypr-clip-save.lock"
 now = time.time()
@@ -18,7 +18,6 @@ cfg_f = os.path.expanduser("~/.cache/media_hub_v2.json")
 cfg = {}
 if os.path.exists(cfg_f):
     try:
-        import json
         cfg = json.loads(open(cfg_f).read())
     except Exception:
         pass
@@ -27,8 +26,8 @@ pids = []
 for pid in os.listdir("/proc"):
     if pid.isdigit():
         try:
-            args = open(f"/proc/{pid}/cmdline", "rb").read().decode(errors="ignore").split(chr(0))
-            if args and "gpu-screen-recorder" in args[0] and "-r" in args:
+            cmdline = open(f"/proc/{pid}/cmdline", "rb").read().decode(errors="ignore")
+            if "gpu-screen-recorder" in cmdline and "-r" in cmdline.split(chr(0)):
                 pids.append(int(pid))
         except Exception:
             pass
@@ -39,13 +38,15 @@ if pids:
             os.kill(p, signal.SIGUSR1)
         except Exception:
             pass
-    subprocess.Popen(["notify-send", "Media Hub", "Replay clip saved to ~/Videos/Clips"])
+    if shutil.which("notify-send"):
+        subprocess.Popen(["notify-send", "Media Hub", "Replay clip saved to ~/Videos/Clips"])
 else:
     dur = str(cfg.get("dur", 60))
     res = str(cfg.get("res", "1920x1080"))
     fps = str(cfg.get("fps", 60))
     audio = "default_output|default_input" if cfg.get("mic", False) else "default_output"
-    subprocess.Popen([
-        "gpu-screen-recorder", "-w", "screen", "-s", res, "-f", fps,
+    gsr_cmd = ["gpu-screen-recorder"] if shutil.which("gpu-screen-recorder") else ["flatpak", "run", "com.dec05eba.gpu_screen_recorder"]
+    subprocess.Popen(gsr_cmd + [
+        "-w", "screen", "-s", res, "-f", fps,
         "-a", audio, "-c", "mp4", "-r", dur, "-o", clips_dir
     ])

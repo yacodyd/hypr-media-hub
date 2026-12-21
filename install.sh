@@ -28,9 +28,10 @@ install_core() {
     if command -v pacman &>/dev/null; then
         sudo pacman -S --needed python python-gobject python-cairo gtk4 libadwaita gtk4-layer-shell gpu-screen-recorder libnotify
     elif command -v dnf &>/dev/null; then
-        sudo dnf install -y python3 python3-gobject python3-cairo gtk4 libadwaita gtk4-layer-shell libnotify
+        sudo dnf install -y python3 python3-gobject python3-cairo gtk4 libadwaita gtk4-layer-shell libnotify flatpak
         sudo dnf install -y gpu-screen-recorder 2>/dev/null || {
-            command -v flatpak &>/dev/null && flatpak install -y flathub com.dec05eba.gpu_screen_recorder || true
+            flatpak remote-add --if-not-exists flathub https://flathub.org
+            flatpak install -y flathub com.dec05eba.gpu_screen_recorder
         }
     elif command -v apt &>/dev/null; then
         sudo apt update
@@ -119,9 +120,10 @@ install -m 644 share/hypr-media-hub.desktop ~/.local/share/applications/hypr-med
 [ -d .git ] && rm -rf ~/.local/share/hypr-media-hub/.git && cp -r .git ~/.local/share/hypr-media-hub/ && install -m 755 install.sh ~/.local/share/hypr-media-hub/ && cp -r bin share ~/.local/share/hypr-media-hub/
 update-desktop-database ~/.local/share/applications 2>/dev/null || true
 
-for cmd in python3 gpu-screen-recorder; do
-    command -v "$cmd" &>/dev/null || echo "WARNING: $cmd not found in PATH."
-done
+command -v python3 &>/dev/null || echo "WARNING: python3 not found in PATH."
+if ! command -v gpu-screen-recorder &>/dev/null && ! flatpak info com.dec05eba.gpu_screen_recorder &>/dev/null; then
+    echo "WARNING: gpu-screen-recorder not found (install via package manager or Flatpak)."
+fi
 
 if [ -n "$HYPRLAND_INSTANCE_SIGNATURE" ] || [ -f ~/.config/hypr/hyprland.conf ]; then
     mkdir -p ~/.config/hypr

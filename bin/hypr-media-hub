@@ -1148,8 +1148,8 @@ class Hub(Adw.Application):
             notify("Recording saved to ~/Videos/Recordings")
         else:
             out = os.path.join(RECS_DIR, f"rec_{time.strftime('%Y-%m-%d_%H-%M-%S')}.mp4")
-            gsr = "gpu-screen-recorder" if shutil.which("gpu-screen-recorder") else "com.dec05eba.gpu_screen_recorder"
-            subprocess.Popen([gsr, "-w", self.monitor_name(), "-f", "60", "-a", "default_output", "-c", "mp4", "-o", out])
+            gsr = ["gpu-screen-recorder"] if shutil.which("gpu-screen-recorder") else ["flatpak", "run", "com.dec05eba.gpu_screen_recorder"]
+            subprocess.Popen(gsr + [ "-w", self.monitor_name(), "-f", "60", "-a", "default_output", "-c", "mp4", "-o", out])
             notify(f"Recording started ({self.monitor_name()})")
         GLib.timeout_add(450, lambda: (self.tick_rec(), False)[1])
 

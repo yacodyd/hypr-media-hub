@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import json, os, signal, subprocess, time
+import json, os, signal, shutil, subprocess, time
 
 recs_dir = os.path.expanduser("~/Videos/Recordings")
 os.makedirs(recs_dir, exist_ok=True)
@@ -8,8 +8,8 @@ pids = []
 for pid in os.listdir("/proc"):
     if pid.isdigit():
         try:
-            args = open(f"/proc/{pid}/cmdline", "rb").read().decode(errors="ignore").split(chr(0))
-            if args and "gpu-screen-recorder" in args[0] and "-r" not in args:
+            cmdline = open(f"/proc/{pid}/cmdline", "rb").read().decode(errors="ignore")
+            if "gpu-screen-recorder" in cmdline and "-r" not in cmdline.split(chr(0)):
                 pids.append(int(pid))
         except Exception:
             pass
@@ -20,22 +20,21 @@ if pids:
             os.kill(p, signal.SIGINT)
         except Exception:
             pass
-    subprocess.Popen(["notify-send", "Media Hub", "Recording saved to ~/Videos/Recordings"])
+    if shutil.which("notify-send"):
+        subprocess.Popen(["notify-send", "Media Hub", "Recording saved to ~/Videos/Recordings"])
 else:
     mon = "screen"
-    try:
-        mons = json.loads(subprocess.check_output(["hyprctl", "-j", "monitors"], text=True, stderr=subprocess.DEVNULL))
-        focused = [m["name"] for m in mons if m.get("focused")]
-        mon = focused[0] if focused else (mons[0]["name"] if mons else "screen")
-    except Exception:
-        pass
+    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") and shutil.which("hyprctl"):
+        try:
+            mons = json.loads(subprocess.check_output(["hyprctl", "-j", "monitors"], text=True, stderr=subprocess.DEVNULL))
+            focused = [m["name"] for m in mons if m.get("focused")]
+            mon = focused[0] if focused else (mons[0]["name"] if mons else "screen")
+        except Exception:
+            pass
     out = os.path.join(recs_dir, f"rec_{time.strftime('%Y-%m-%d_%H-%M-%S')}.mp4")
-    subprocess.Popen([
-        "gpu-screen-recorder",
-        "-w", mon,
-        "-f", "60",
-        "-a", "default_output",
-        "-c", "mp4",
-        "-o", out
+    gsr_cmd = ["gpu-screen-recorder"] if shutil.which("gpu-screen-recorder") else ["flatpak", "run", "com.dec05eba.gpu_screen_recorder"]
+    subprocess.Popen(gsr_cmd + [
+        "-w", mon, "-f", "60", "-a", "default_output", "-c", "mp4", "-o", out
     ])
-    subprocess.Popen(["notify-send", "Media Hub", f"Recording started ({mon})"])
+    if shutil.which("notify-send"):
+        subprocess.Popen(["notify-send", "Media Hub", f"Recording started ({mon})"])
