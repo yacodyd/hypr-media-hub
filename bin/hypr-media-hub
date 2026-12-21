@@ -607,9 +607,7 @@ class Hub(Adw.Application):
         if _fmt_bind(b_rec):
             lines.append(f"bind = {_fmt_bind(b_rec)}, exec, {HOME}/.local/bin/hypr-rec-toggle" + nl)
 
-        if self.cfg.get("hide_capture", True):
-            for idx, ns in enumerate(("media-hub-overlay", "media-hub-settings", "stats-hud-overlay")):
-                lines.append(f"layerrule {{{nl}  name = hmh-noshare-{idx}{nl}  match:namespace = ^{ns}${nl}  no_screen_share = true{nl}  blur = false{nl}}}{nl}")
+
 
         open(HYPR_INC, "w").writelines(lines)
         main_hypr = os.path.expanduser("~/.config/hypr/hyprland.conf")
@@ -626,18 +624,13 @@ class Hub(Adw.Application):
                 l for l in open(lua_p).readlines()
                 if "no_screen_share" not in l
             ]
-            if self.cfg.get("hide_capture", True):
-                for ns in ("media-hub-overlay", "media-hub-settings", "stats-hud-overlay"):
-                    l_lines.append(f"hl.layer_rule({{ match = {{ namespace = {q}^{ns}${q} }}, no_screen_share = true, blur = false }})" + nl)
+
             open(lua_p, "w").writelines(l_lines)
 
         if shutil.which("hyprctl"):
             if reload_hypr:
                 subprocess.run(["hyprctl", "reload"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            if self.cfg.get("hide_capture", True):
-                for ns in ("media-hub-overlay", "media-hub-settings", "stats-hud-overlay"):
-                    subprocess.Popen(["hyprctl", "keyword", "layerrule", f"no_screen_share, ^{ns}$"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                    subprocess.Popen(["hyprctl", "keyword", "layerrule", f"match:namespace ^{ns}$, no_screen_share true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     def apply_capture_rules(self):
         self.write_hypr_conf(reload_hypr=False)
         if IS_HYPR and shutil.which("hyprctl"):
@@ -1585,6 +1578,9 @@ class Hub(Adw.Application):
             def _done():
                 self.tick_rec()
                 if ok:
+                    if self.cfg.get("hide_capture", True):
+                        if getattr(self, "win", None): self.win.set_visible(False)
+                        if getattr(self, "set_win", None): self.set_visible(False)
                     notify(f"Recording started ({info})")
                 else:
                     notify(f"Record failed: {info}")
