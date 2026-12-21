@@ -210,7 +210,29 @@ class Hub(Adw.Application):
     def rgb_is_on(self):
         return bool(self.cfg.get("rgb_on", True))
 
+    def _orgb_dir_mtime(self):
+        d = os.path.expanduser("~/.config/OpenRGB")
+        if not os.path.isdir(d):
+            return 0.0
+        mt = os.path.getmtime(d)
+        for fn in os.listdir(d):
+            if fn not in ("on.orp", "off.orp"):
+                try:
+                    mt = max(mt, os.path.getmtime(os.path.join(d, fn)))
+                except Exception:
+                    pass
+        return mt
+
     def refresh_rgb_async(self):
+        cur_mt = self._orgb_dir_mtime()
+        prev_mt = getattr(self, "_last_orgb_mt", None)
+        if prev_mt is None:
+            self._last_orgb_mt = cur_mt
+        elif cur_mt > prev_mt and not getattr(self, "_ignore_orgb_mt", False):
+            self._last_orgb_mt = cur_mt
+            if not self.rgb_is_on():
+                self.cfg["rgb_on"] = True
+                self.save_cfg()
         self.sync_rgb()
 
     def sync_rgb(self):
@@ -229,19 +251,30 @@ class Hub(Adw.Application):
         self.save_cfg()
         self.sync_rgb()
 
-        on_p = os.path.expanduser("~/.config/OpenRGB/on.orp")
+        orb_dir = os.path.expanduser("~/.config/OpenRGB")
+        os.makedirs(orb_dir, exist_ok=True)
 
         def _bg_toggle(is_on):
-            if not is_on:
-                # Save current lighting as profile "on" before setting Static 000000
-                subprocess.run(["openrgb", "--save-profile", "on"], stderr=subprocess.DEVNULL)
-                subprocess.run(["openrgb", "--mode", "Static", "--color", "000000"], stderr=subprocess.DEVNULL)
-            else:
-                if os.path.exists(on_p):
-                    subprocess.run(["openrgb", "-p", "on"], stderr=subprocess.DEVNULL)
+            self._ignore_orgb_mt = True
+            try:
+                if not is_on:
+                    subprocess.run(["openrgb", "--mode", "Static", "--color", "000000"], stderr=subprocess.DEVNULL)
                 else:
-                    hx = ACCENTS.get(self.cfg.get("accent", "Lavender"), ("", "#b4befe"))[1].lstrip("#")
-                    subprocess.run(["openrgb", "--mode", "Static", "--color", hx], stderr=subprocess.DEVNULL)
+                    # Find newest user-saved .orp profile (excluding temporary on/off files)
+                    profiles = []
+                    for fn in os.listdir(orb_dir):
+                        if fn.endswith(".orp") and fn not in ("on.orp", "off.orp"):
+                            fp = os.path.join(orb_dir, fn)
+                            profiles.append((os.path.getmtime(fp), fn[:-4]))
+                    if profiles:
+                        profiles.sort(reverse=True)
+                        subprocess.run(["openrgb", "-p", profiles[0][1]], stderr=subprocess.DEVNULL)
+                    else:
+                        hx = ACCENTS.get(self.cfg.get("accent", "Lavender"), ("", "#b4befe"))[1].lstrip("#")
+                        subprocess.run(["openrgb", "--mode", "Static", "--color", hx], stderr=subprocess.DEVNULL)
+            finally:
+                self._last_orgb_mt = self._orgb_dir_mtime()
+                self._ignore_orgb_mt = False
 
         import threading
         threading.Thread(target=_bg_toggle, args=(turn_on,), daemon=True).start()
@@ -909,6 +942,8 @@ class Hub(Adw.Application):
             self._tick_n += 1
             self.clock_lbl.set_text(time.strftime("%H:%M"))
             self.tick_rec()
+            if self._tick_n % 2 == 0:
+                self.refresh_rgb_async()
             if self.cfg.get("stats_on", False):
                 self.tick_stats()
             if self._tick_n % 2 == 0:
@@ -950,6 +985,8 @@ class Hub(Adw.Application):
             if self.set_win and self.set_win.get_visible():
                 self.set_win.set_visible(False); self.set_btn.remove_css_class("on")
         else:
-            self.tick_rec(); self.refresh_rgb_async(); self.win.set_visible(True); self.win.present()
+            self.tick_rec()
+            if self._tick_n % 2 == 0:
+                self.refresh_rgb_async(); self.refresh_rgb_async(); self.win.set_visible(True); self.win.present()
 
 Hub(hidden="--hidden" in sys.argv).run()
