@@ -609,6 +609,10 @@ class Hub(Adw.Application):
 
 
 
+        if self.cfg.get("hide_capture", True):
+            for idx, ns in enumerate(("media-hub-overlay", "media-hub-settings", "stats-hud-overlay")):
+                lines.append(f"layerrule {{{nl}  name = hmh-noshare-{idx}{nl}  match:namespace = ^{ns}${nl}  no_screen_share = true{nl}}}{nl}")
+
         open(HYPR_INC, "w").writelines(lines)
         main_hypr = os.path.expanduser("~/.config/hypr/hyprland.conf")
         if os.path.exists(main_hypr):
@@ -1569,37 +1573,21 @@ class Hub(Adw.Application):
                 try: os.kill(p, signal.SIGINT)
                 except ProcessLookupError: pass
             notify("Recording saved to ~/Videos/Recordings")
-            if self.cfg.get("hide_capture", True) and getattr(self, "win", None):
-                self.win.set_visible(True)
             GLib.timeout_add(300, lambda: (self.tick_rec(), False)[1])
             return
 
         out = os.path.join(RECS_DIR, f"rec_{time.strftime('%Y-%m-%d_%H-%M-%S')}.mp4")
-        hide_first = bool(self.cfg.get("hide_capture", True))
-        if hide_first:
-            if getattr(self, "win", None): self.win.set_visible(False)
-            if getattr(self, "set_win", None): self.set_win.set_visible(False)
-
-        def _launch_after_hide():
-            def _bg_start():
-                ok, info = self._spawn_recorder(out)
-                def _done():
-                    self.tick_rec()
-                    if ok:
-                        notify(f"Recording started ({info})")
-                    else:
-                        if hide_first and getattr(self, "win", None):
-                            self.win.set_visible(True)
-                        notify(f"Record failed: {info}")
-                    return False
-                GLib.idle_add(_done)
-            threading.Thread(target=_bg_start, daemon=True).start()
-            return False
-
-        if hide_first:
-            GLib.timeout_add(160, _launch_after_hide)
-        else:
-            _launch_after_hide()
+        def _bg_start():
+            ok, info = self._spawn_recorder(out)
+            def _done():
+                self.tick_rec()
+                if ok:
+                    notify(f"Recording started ({info})")
+                else:
+                    notify(f"Record failed: {info}")
+                return False
+            GLib.idle_add(_done)
+        threading.Thread(target=_bg_start, daemon=True).start()
 
     def play_last(self, folder, pat):
         fs = sorted(glob.glob(f"{folder}/{pat}"), key=os.path.getmtime, reverse=True)
