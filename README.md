@@ -13,6 +13,20 @@ What it does
 
 Install
 
+
+```bash
+# Arch / CachyOS
+sudo pacman -S git
+
+```bash
+# Fedora
+sudo dnf install git
+
+```bash
+# Debian / Ubuntu
+sudo apt install git
+
+
 ```bash
 git clone https://github.com
 cd hypr-media-hub
