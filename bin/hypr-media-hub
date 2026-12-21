@@ -447,13 +447,31 @@ class Hub(Adw.Application):
         default_val = {"bar": "SUPER + G", "clip": "SUPER + ALT + G", "rec": "SUPER + ALT + R"}[kind]
 
         # Enter an empty submap so Hyprland passes SUPER + <key> combos directly to GTK4
-        with open("/tmp/hmh_rec.conf", "w") as f:
-            f.write(chr(10).join(["submap = hmh_rec", "bind = , F24, submap, reset", "submap = reset", ""]))
-        subprocess.run(["hyprctl", "keyword", "source", "/tmp/hmh_rec.conf"], stderr=subprocess.DEVNULL)
-        subprocess.run(["hyprctl", "dispatch", "submap", "hmh_rec"], stderr=subprocess.DEVNULL)
+        # Temporarily unbind all active Hyprland binds so nothing fires while recording
+        try:
+            raw_binds = json.loads(subprocess.check_output(["hyprctl", "-j", "binds"], text=True, stderr=subprocess.DEVNULL))
+            batch = []
+            for b in raw_binds:
+                if b.get("submap", "") != "":
+                    continue
+                mm = int(b.get("modmask", 0))
+                k = str(b.get("key", ""))
+                if not k:
+                    continue
+                m_parts = []
+                if mm & 64: m_parts.append("SUPER")
+                if mm & 4: m_parts.append("CTRL")
+                if mm & 8: m_parts.append("ALT")
+                if mm & 1: m_parts.append("SHIFT")
+                m_str = " ".join(m_parts)
+                batch.append(f"keyword unbind {m_str}, {k}")
+            if batch:
+                subprocess.run(["hyprctl", "--batch", " ; ".join(batch)], stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
 
         def _restore_submap():
-            subprocess.run(["hyprctl", "dispatch", "submap", "reset"], stderr=subprocess.DEVNULL)
+            subprocess.run(["hyprctl", "reload"], stderr=subprocess.DEVNULL)
 
         sw = self.make_overlay("Record Shortcut", "media-hub-shortcut", self.cfg["sx"] + 20, self.cfg["sy"] + 60)
         LS.set_keyboard_mode(sw, LS.KeyboardMode.EXCLUSIVE)
