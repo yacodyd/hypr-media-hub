@@ -413,6 +413,19 @@ class Hub(Adw.Application):
 
     def apply_capture_rules(self):
         self.write_hypr_conf(reload_hypr=False)
+        if IS_HYPR and shutil.which("hyprctl"):
+            cmd_map = {
+                "shortcut": f"{HOME}/.local/bin/hypr-media-hub",
+                "clip_shortcut": f"{HOME}/.local/bin/hypr-clip-save",
+                "rec_shortcut": f"{HOME}/.local/bin/hypr-rec-toggle",
+            }
+            defaults = {"shortcut": "SUPER + G", "clip_shortcut": "SUPER + ALT + G", "rec_shortcut": "SUPER + ALT + R"}
+            for k, cmd in cmd_map.items():
+                pts = [x.strip() for x in self.cfg.get(k, defaults[k]).upper().replace("CTRL", "CONTROL").split("+") if x.strip()]
+                if pts:
+                    m, key = " ".join(pts[:-1]), pts[-1]
+                    subprocess.run(["hyprctl", "keyword", "unbind", f"{m}, {key}"], stderr=subprocess.DEVNULL)
+                    subprocess.run(["hyprctl", "keyword", "bind", f"{m}, {key}, exec, {cmd}"], stderr=subprocess.DEVNULL)
 
     def apply_shortcut(self, kind, new_bind):
         new_bind = new_bind.strip().upper().replace("CTRL", "CONTROL")
