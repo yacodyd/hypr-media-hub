@@ -464,6 +464,7 @@ class Hub(Adw.Application):
                 m_str = " ".join(m_parts)
                 if k:
                     batch.append(f"keyword unbind {m_str}, {k}")
+                    batch.append(f"keyword unbind {m_str}, {k.lower()}")
                 if kc_num > 0:
                     batch.append(f"keyword unbind {m_str}, code:{kc_num}")
             if batch:
