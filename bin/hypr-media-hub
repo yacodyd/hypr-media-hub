@@ -24,6 +24,14 @@ ACCENTS = {
     "Mono":     ("255, 255, 255", "#ffffff"),
 }
 
+IS_HYPR = bool(os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"))
+IS_SWAY = bool(os.environ.get("SWAYSOCK"))
+HYPR_INC = os.path.expanduser("~/.config/hypr/hypr-media-hub.conf")
+
+def notify(msg):
+    if shutil.which("notify-send"):
+        subprocess.Popen(["notify-send", "Hypr Media Hub", msg])
+
 class Hub(Adw.Application):
     def __init__(self, hidden=False):
         super().__init__(application_id="local.yacodyd.MediaHub")
@@ -45,7 +53,7 @@ class Hub(Adw.Application):
     def load_cfg(self):
         d = {
             "x": 340.0, "y": 14.0, "sx": 540.0, "sy": 74.0,
-            "hx": 20.0, "hy": 20.0, "stats_on": False, "party_on": False, "clickthrough": False, "auto_stats_game": False, "dnd": False, "party_app": "", "party_contacts": [], "in_vc": False,
+            "hx": 20.0, "hy": 20.0, "stats_on": False, "party_on": False, "clickthrough": False, "auto_stats_game": False, "hide_capture": True, "dnd": False, "party_app": "", "party_contacts": [], "in_vc": False,
             "bar_in_rec": False,
             "stats_in_rec": True,
             "accent": "Lavender", "opacity": 0.92, "pill": True, "shortcut": "SUPER + G", "clip_shortcut": "SUPER + ALT + G", "rec_shortcut": "SUPER + ALT + R",
@@ -199,51 +207,63 @@ class Hub(Adw.Application):
                 self.rec_btn.remove_css_class("pill-rec-live")
         return True
 
-    def rgb_state_path(self):
-        return f"{HOME}/.cache/openrgb_state"
-
-    def orgb_cmd(self, *args):
-        has_srv = subprocess.call(["pgrep", "-x", "openrgb"], stdout=subprocess.DEVNULL) == 0
-        return ["openrgb", "--client", "localhost", *args] if has_srv else ["openrgb", *args]
-
     def rgb_is_on(self):
-        try:
-            out = subprocess.check_output(self.orgb_cmd("--list-devices"), text=True, stderr=subprocess.DEVNULL, timeout=2)
-            for l in out.splitlines():
-                if "Colors:" in l:
-                    hx = [c.strip() for c in l.split("Colors:", 1)[1].split(",") if c.strip()]
-                    if hx:
-                        on = any(c != "000000" for c in hx)
-                        os.makedirs(os.path.dirname(self.rgb_state_path()), exist_ok=True)
-                        open(self.rgb_state_path(), "w").write("on" if on else "off")
-                        return on
-        except Exception:
-            pass
-        st_file = self.rgb_state_path()
-        if os.path.exists(st_file):
-            return open(st_file).read().strip() == "on"
-        return True
+        return getattr(self, "_rgb_cached_on", True)
+
+    def refresh_rgb_async(self):
+        if not shutil.which("openrgb") or getattr(self, "_rgb_checking", False):
+            return
+        self._rgb_checking = True
+        def _bg():
+            res = getattr(self, "_rgb_cached_on", True)
+            try:
+                out = subprocess.check_output(["openrgb", "--list-devices"], text=True, stderr=subprocess.DEVNULL, timeout=2.0)
+                if "Mode: Direct" in out and "000000" in out:
+                    res = False
+                elif out.strip():
+                    res = True
+            except Exception:
+                pass
+            def _apply():
+                self._rgb_cached_on = res
+                self._rgb_checking = False
+                self.sync_rgb()
+                return False
+            GLib.idle_add(_apply)
+        import threading
+        threading.Thread(target=_bg, daemon=True).start()
 
     def sync_rgb(self):
-        if self.rgb_btn:
-            self.rgb_btn.add_css_class("on") if self.rgb_is_on() else self.rgb_btn.remove_css_class("on")
+        if getattr(self, "rgb_btn", None):
+            if self.rgb_is_on():
+                self.rgb_btn.add_css_class("on")
+            else:
+                self.rgb_btn.remove_css_class("on")
 
     def toggle_rgb(self):
-        on = not self.rgb_is_on()
-        st_file = self.rgb_state_path()
-        os.makedirs(os.path.dirname(st_file), exist_ok=True)
-        open(st_file, "w").write("on" if on else "off")
-        if on:
-            self.rgb_btn.add_css_class("on")
-            profs = sorted(glob.glob(f"{ORGB_DIR}/*.json"))
-            valid = [p for p in profs if "off" not in os.path.basename(p).lower()]
-            if valid:
-                subprocess.Popen(self.orgb_cmd("-p", os.path.splitext(os.path.basename(valid[0]))[0]))
+        if not shutil.which("openrgb"):
+            notify("OpenRGB is not installed")
+            return
+        self._rgb_cached_on = not self.rgb_is_on()
+        self.sync_rgb()
+        orb_dir = f"{HOME}/.config/OpenRGB"
+        os.makedirs(orb_dir, exist_ok=True)
+        on_p, off_p = f"{orb_dir}/on.orp", f"{orb_dir}/off.orp"
+        def _bg_toggle(turn_on):
+            if not turn_on:
+                if not os.path.exists(on_p):
+                    subprocess.run(["openrgb", "--save-profile", on_p], stderr=subprocess.DEVNULL)
+                subprocess.run(["openrgb", "--mode", "direct", "--color", "000000"], stderr=subprocess.DEVNULL)
+                if not os.path.exists(off_p):
+                    subprocess.run(["openrgb", "--save-profile", off_p], stderr=subprocess.DEVNULL)
             else:
-                subprocess.Popen(self.orgb_cmd("-d", "0", "-m", "Static", "-c", "ff8800"))
-        else:
-            self.rgb_btn.remove_css_class("on")
-            subprocess.Popen(self.orgb_cmd("-d", "0", "-m", "Static", "-c", "000000"))
+                if os.path.exists(on_p):
+                    subprocess.run(["openrgb", "-p", on_p], stderr=subprocess.DEVNULL)
+                else:
+                    hx = ACCENTS.get(self.cfg.get("accent", "Lavender"), ("", "#b4befe"))[1].lstrip("#")
+                    subprocess.run(["openrgb", "--mode", "static", "--color", hx], stderr=subprocess.DEVNULL)
+        import threading
+        threading.Thread(target=_bg_toggle, args=(self._rgb_cached_on,), daemon=True).start()
 
     def make_overlay(self, title, ns, x, y):
         w = Gtk.Window(application=self, title=title, resizable=False)
@@ -322,56 +342,63 @@ class Hub(Adw.Application):
             return False
         GLib.timeout_add(450, _go)
 
-    def apply_capture_rules(self):
-        bar_hide = True
-        stats_hide = False
-        lua_path = f"{HOME}/.config/caelestia/hypr-user.lua"
-        try:
-            lines = [l for l in open(lua_path).readlines() if not any(ns in l for ns in ("media-hub-overlay", "media-hub-settings", "stats-hud-overlay"))]
-            nl = chr(10)
-            if bar_hide:
-                lines.append('hl.layer_rule({ match = { namespace = "media-hub-overlay" }, no_screen_share = true })' + nl)
-                lines.append('hl.layer_rule({ match = { namespace = "media-hub-settings" }, no_screen_share = true })' + nl)
-            if stats_hide:
-                lines.append('hl.layer_rule({ match = { namespace = "stats-hud-overlay" }, no_screen_share = true })' + nl)
-            open(lua_path, "w").writelines(lines)
-            subprocess.Popen(["hyprctl", "reload"])
-        except Exception:
-            pass
+    def monitor_name(self):
+        if IS_HYPR and shutil.which("hyprctl"):
+            try:
+                mons = json.loads(subprocess.check_output(["hyprctl", "-j", "monitors"], text=True, stderr=subprocess.DEVNULL))
+                focused = [m["name"] for m in mons if m.get("focused")]
+                return focused[0] if focused else (mons[0]["name"] if mons else "screen")
+            except Exception:
+                pass
+        return "screen"
 
-    def detect_social_apps(self):
-        candidates = [
-            ("Vesktop", ["vesktop"], "org.vencord.Vesktop"),
-            ("Discord", ["discord"], "com.discordapp.Discord"),
-            ("Steam", ["steam"], "com.valvesoftware.Steam"),
-            ("TeamSpeak", ["teamspeak3", "teamspeak"], "com.teamspeak.TeamSpeak"),
-            ("Mumble", ["mumble"], "info.mumble.Mumble"),
-            ("Element", ["element-desktop"], "im.riot.Riot"),
-            ("Telegram", ["Telegram", "telegram-desktop"], "org.telegram.desktop"),
+    def write_hypr_conf(self, reload_hypr=False):
+        if not IS_HYPR:
+            return
+        os.makedirs(os.path.dirname(HYPR_INC), exist_ok=True)
+        def _fmt(b_str):
+            pts = [x.strip() for x in b_str.upper().replace("CTRL", "CONTROL").split("+") if x.strip()]
+            k = pts[-1] if pts else ""
+            m = " ".join(pts[:-1])
+            return m, k
+
+        bm, bk = _fmt(self.cfg.get("shortcut", "SUPER + G"))
+        cm, ck = _fmt(self.cfg.get("clip_shortcut", "SUPER + ALT + G"))
+        rm, rk = _fmt(self.cfg.get("rec_shortcut", "SUPER + ALT + R"))
+
+        lines = [
+            "# Auto-generated by Hypr Media Hub — do not edit manually",
+            f"exec-once = {HOME}/.local/bin/hypr-media-hub --hidden",
+            f"exec-once = {HOME}/.local/bin/hypr-clip-save",
+            f"bind = {bm}, {bk}, exec, {HOME}/.local/bin/hypr-media-hub",
+            f"bind = {cm}, {ck}, exec, {HOME}/.local/bin/hypr-clip-save",
+            f"bind = {rm}, {rk}, exec, {HOME}/.local/bin/hypr-rec-toggle",
         ]
-        found = []
-        fp_list = ""
-        try:
-            fp_list = subprocess.check_output(["flatpak", "list", "--app", "--columns=application"], text=True, stderr=subprocess.DEVNULL)
-        except Exception:
-            pass
-        for name, bins, fpid in candidates:
-            if any(shutil.which(b) for b in bins) or (fpid and fpid in fp_list):
-                found.append(name)
-        return found
+        if self.cfg.get("hide_capture", True):
+            lines.append("layerrule = no_screen_share on, match:namespace ^(media-huboverlay|media-hubsettings|media-hub-overlay|media-hub-settings)$")
 
-    def detect_active_vc(self):
-        if self.cfg.get("in_vc", False):
-            return True
-        try:
-            out = subprocess.check_output(["pactl", "list", "source-outputs"], text=True, stderr=subprocess.DEVNULL)
-            for block in out.split("Source Output #")[1:]:
-                bl = block.lower()
-                if "corked: no" in bl and any(k in bl for k in ("discord", "vesktop", "steam", "mumble", "teamspeak", "telegram", "webrtc")):
-                    return True
-        except Exception:
-            pass
-        return False
+        content = "
+".join(lines) + "
+"
+        prev = open(HYPR_INC).read() if os.path.exists(HYPR_INC) else ""
+        if content != prev:
+            open(HYPR_INC, "w").write(content)
+            if reload_hypr and shutil.which("hyprctl"):
+                if os.path.exists(HYPR_INC):
+            try: os.remove(HYPR_INC)
+            except Exception: pass
+        for cfg_f in (f"{HOME}/.config/hypr/hyprland.conf", f"{HOME}/.config/caelestia/hypr-user.lua"):
+            if os.path.exists(cfg_f):
+                try:
+                    lines = [l for l in open(cfg_f).readlines() if "hypr-media-hub.conf" not in l and "hypr-media-hub" not in l]
+                    open(cfg_f, "w").writelines(lines)
+                except Exception:
+                    pass
+        if IS_HYPR and shutil.which("hyprctl"):
+            subprocess.Popen(["hyprctl", "reload"])
+
+    def apply_capture_rules(self):
+        self.write_hypr_conf(reload_hypr=False)
 
     def apply_shortcut(self, kind, new_bind):
         new_bind = new_bind.strip().upper().replace("CTRL", "CONTROL")
@@ -385,52 +412,24 @@ class Hub(Adw.Application):
         if btn:
             btn.set_label(new_bind)
 
-        q = chr(34)
-        nl = chr(10)
-        cmd_map = {
-            "bar": f"{HOME}/.local/bin/hypr-media-hub",
-            "clip": f"{HOME}/.local/bin/hypr-clip-save",
-            "rec": f"{HOME}/.local/bin/hypr-rec-toggle",
-        }
-        target_cmd = cmd_map[kind]
-
-        # 1. Immediately unbind old & bind new live in Hyprland IPC
-        def _to_hypr_parts(b_str):
-            pts = [x.strip() for x in b_str.split("+") if x.strip()]
-            k = pts[-1] if pts else ""
-            pass
-            m = " ".join(pts[:-1])
-            return m, k
-
-        if old_bind:
-            om, ok = _to_hypr_parts(old_bind)
-            if ok:
-                subprocess.run(["hyprctl", "keyword", "unbind", f"{om}, {ok}"], stderr=subprocess.DEVNULL)
-        nm, nk = _to_hypr_parts(new_bind)
-        if nk:
-            subprocess.run(["hyprctl", "keyword", "unbind", f"{nm}, {nk}"], stderr=subprocess.DEVNULL)
-            subprocess.run(["hyprctl", "keyword", "bind", f"{nm}, {nk}, exec, {target_cmd}"], stderr=subprocess.DEVNULL)
-
-        # 2. Persist to Caelestia hypr-user.lua or standard hyprland.conf
-        lua_p = f"{HOME}/.config/caelestia/hypr-user.lua"
-        if os.path.exists(lua_p):
-            try:
-                needles = [target_cmd, f"hl.bind({q}{old_bind}{q}", f"hl.unbind({q}{old_bind}{q}"] if old_bind else [target_cmd]
-                lines = [l for l in open(lua_p).readlines() if not any(n in l for n in needles)]
-                lines.append("hl.unbind(" + q + new_bind + q + ")" + nl)
-                lines.append("hl.bind(" + q + new_bind + q + ", hl.dsp.exec_cmd(" + q + target_cmd + q + "))" + nl)
-                open(lua_p, "w").writelines(lines)
-            except Exception:
-                pass
-
-        hypr_p = f"{HOME}/.config/hypr/hyprland.conf"
-        if os.path.exists(hypr_p) and not os.path.exists(lua_p):
-            try:
-                lines = [l for l in open(hypr_p).readlines() if target_cmd not in l]
-                lines.append("bind = " + nm + ", " + nk + ", exec, " + target_cmd + nl)
-                open(hypr_p, "w").writelines(lines)
-            except Exception:
-                pass
+        if IS_HYPR and shutil.which("hyprctl"):
+            cmd_map = {
+                "bar": f"{HOME}/.local/bin/hypr-media-hub",
+                "clip": f"{HOME}/.local/bin/hypr-clip-save",
+                "rec": f"{HOME}/.local/bin/hypr-rec-toggle",
+            }
+            def _parts(b_str):
+                pts = [x.strip() for x in b_str.split("+") if x.strip()]
+                return " ".join(pts[:-1]), (pts[-1] if pts else "")
+            if old_bind:
+                om, ok = _parts(old_bind)
+                if ok:
+                    subprocess.run(["hyprctl", "keyword", "unbind", f"{om}, {ok}"], stderr=subprocess.DEVNULL)
+            nm, nk = _parts(new_bind)
+            if nk:
+                subprocess.run(["hyprctl", "keyword", "unbind", f"{nm}, {nk}"], stderr=subprocess.DEVNULL)
+                subprocess.run(["hyprctl", "keyword", "bind", f"{nm}, {nk}, exec, {cmd_map[kind]}"], stderr=subprocess.DEVNULL)
+            self.write_hypr_conf(reload_hypr=False)
 
     def check_bind_conflict(self, combo, cached_binds=None):
         parts = [p.strip().upper() for p in combo.split("+")]
@@ -753,6 +752,7 @@ class Hub(Adw.Application):
             ("Include Mic in Clips", "mic", lambda st: (self.cfg.update({"mic": st}), self.save_cfg(), self.restart_buf())),
             ("Stats HUD Click-Through", "clickthrough", lambda st: (self.cfg.update({"clickthrough": st}), self.save_cfg(), self.apply_ct())),
             ("Automatically open stats when gaming", "auto_stats_game", lambda st: (self.cfg.update({"auto_stats_game": st}), self.save_cfg())),
+            ("Hide Overlay from Screen Share", "hide_capture", lambda st: (self.cfg.update({"hide_capture": st}), self.save_cfg(), self.write_hypr_conf(reload_hypr=True))),
         ]:
             sr = Gtk.Box(spacing=8)
             sr.append(Gtk.Label(label=lbl, css_classes=["lbl"], hexpand=True, halign=Gtk.Align.START))
@@ -911,23 +911,31 @@ class Hub(Adw.Application):
         gbr.append(Gtk.Label(label="RGB"))
         self.rgb_btn.set_child(gbr)
         self.rgb_btn.connect("clicked", lambda *_: self.toggle_rgb())
-        dock.append(self.rgb_btn)
+        if shutil.which("openrgb"):
+            dock.append(self.rgb_btn)
 
         self.set_btn = Gtk.Button(css_classes=["pill"])
         self.set_btn.set_child(Gtk.Image.new_from_icon_name("emblem-system-symbolic"))
         self.set_btn.connect("clicked", lambda *_: self.toggle_settings())
         dock.append(self.set_btn)
 
-        self.apply_vis(); self.tick_rec(); self.sync_rgb(); self.apply_capture_rules()
+        self.apply_vis(); self.tick_rec(); self.refresh_rgb_async(); self.apply_capture_rules()
         for k_kind, c_key, d_v in [("bar","shortcut","SUPER + G"),("clip","clip_shortcut","SUPER + ALT + G"),("rec","rec_shortcut","SUPER + ALT + R")]:
             self.apply_shortcut(k_kind, self.cfg.get(c_key, d_v))
         if self.cfg["stats_on"]:
             self.tick_stats(); self.stats_win.set_visible(True); self.stats_win.present()
 
-        GLib.timeout_add_seconds(1, lambda: (self.clock_lbl.set_text(time.strftime("%H:%M")), True)[1])
-        GLib.timeout_add(400, self.tick_stats)
-        GLib.timeout_add(1500, self.check_auto_game_stats)
-        GLib.timeout_add(750, self.tick_rec)
+        self._tick_n = 0
+        def _master_tick():
+            self._tick_n += 1
+            self.clock_lbl.set_text(time.strftime("%H:%M"))
+            self.tick_rec()
+            if self.cfg.get("stats_on", False):
+                self.tick_stats()
+            if self._tick_n % 2 == 0:
+                self.check_auto_game_stats()
+            return True
+        GLib.timeout_add_seconds(1, _master_tick)
 
         w.set_child(dock)
         self.win = w
@@ -935,14 +943,15 @@ class Hub(Adw.Application):
     def toggle_rec(self):
         pids = self.rec_pids()
         if pids:
-            subprocess.Popen(["caelestia", "record"])
             for p in pids:
-                try:
-                    os.kill(p, signal.SIGINT)
-                except Exception:
-                    pass
+                try: os.kill(p, signal.SIGINT)
+                except ProcessLookupError: pass
+            notify("Recording saved to ~/Videos/Recordings")
         else:
-            subprocess.Popen(["caelestia", "record", "-s"] if shutil.which("caelestia") else ["gpu-screen-recorder", "-w", "screen", "-f", "60", "-a", "default_output", "-c", "mp4", "-o", f"{RECS_DIR}/rec_{time.strftime('%Y-%m-%d_%H-%M-%S')}.mp4"])
+            out = os.path.join(RECS_DIR, f"rec_{time.strftime('%Y-%m-%d_%H-%M-%S')}.mp4")
+            gsr = "gpu-screen-recorder" if shutil.which("gpu-screen-recorder") else "com.dec05eba.gpu_screen_recorder"
+            subprocess.Popen([gsr, "-w", self.monitor_name(), "-f", "60", "-a", "default_output", "-c", "mp4", "-o", out])
+            notify(f"Recording started ({self.monitor_name()})")
         GLib.timeout_add(450, lambda: (self.tick_rec(), False)[1])
 
     def play_last(self, folder, pat):
@@ -962,6 +971,6 @@ class Hub(Adw.Application):
             if self.set_win and self.set_win.get_visible():
                 self.set_win.set_visible(False); self.set_btn.remove_css_class("on")
         else:
-            self.tick_rec(); self.sync_rgb(); self.win.set_visible(True); self.win.present()
+            self.tick_rec(); self.refresh_rgb_async(); self.win.set_visible(True); self.win.present()
 
 Hub(hidden="--hidden" in sys.argv).run()
