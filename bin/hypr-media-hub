@@ -1,0 +1,773 @@
+#!/usr/bin/env python3
+import os, sys, glob, json, shutil, time, signal, subprocess, ctypes
+ctypes.CDLL("libgtk4-layer-shell.so")
+import cairo, gi
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+gi.require_version("Gtk4LayerShell", "1.0")
+from gi.repository import Gtk, Adw, Gdk, GLib, Gtk4LayerShell as LS
+
+HOME = os.path.expanduser("~")
+CLIPS_DIR = f"{HOME}/Videos/Clips"
+RECS_DIR = f"{HOME}/Videos/Recordings"
+MANGO_DIR = f"{HOME}/mangohud"
+ORGB_DIR = f"{HOME}/.config/OpenRGB/profiles"
+CSS_FILE = os.path.expanduser("~/.local/share/hypr-media-hub/style.css")
+STATE_FILE = f"{HOME}/.cache/media_hub_v2.json"
+
+ACCENTS = {
+    "Lavender": ("180, 190, 254", "#b4befe"),
+    "Teal":     ("148, 226, 213", "#94e2d5"),
+    "Sky":      ("137, 220, 235", "#89dceb"),
+    "Peach":    ("250, 179, 135", "#fab387"),
+    "Rose":     ("243, 139, 168", "#f38ba8"),
+    "Mono":     ("255, 255, 255", "#ffffff"),
+}
+
+class Hub(Adw.Application):
+    def __init__(self, hidden=False):
+        super().__init__(application_id="local.yacodyd.MediaHub")
+        self.hidden = hidden
+        self.cfg = self.load_cfg()
+        self.held = False
+        self.win = self.stats_win = self.set_win = None
+        self.installed_social = []
+        self.dyn_css = None
+        self.pills = {}
+        self.rec_lbl = self.rec_img = self.rec_btn = None
+        self.rgb_btn = self.stats_btn = self.set_btn = self.clock_lbl = None
+        self.s_vals = {}
+        self.prev_idle = self.prev_tot = 0
+        self.ticks = []
+        self.comp_fps = 100
+        self.gm_on = False
+
+    def load_cfg(self):
+        d = {
+            "x": 340.0, "y": 14.0, "sx": 540.0, "sy": 74.0,
+            "hx": 20.0, "hy": 20.0, "stats_on": False, "party_on": False, "clickthrough": False, "dnd": False, "party_app": "", "party_contacts": [], "in_vc": False,
+            "bar_in_rec": False,
+            "stats_in_rec": True,
+            "accent": "Lavender", "opacity": 0.92, "pill": True, "shortcut": "SUPER + G", "clip_shortcut": "SUPER + ALT + G", "rec_shortcut": "SUPER + ALT + R",
+            "dur": 60, "res": "1280x720", "fps": 30, "mic": False,
+            "v_clock": True, "v_rec": True, "v_clip": True,
+            "v_clips": True, "v_recs": True, "v_lclip": True,
+            "v_lrec": True, "v_stats": True, "v_party": True, "v_rgb": True,
+        }
+        if os.path.exists(STATE_FILE):
+            try:
+                d.update(json.load(open(STATE_FILE)))
+            except Exception:
+                pass
+        return d
+
+    def save_cfg(self):
+        os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
+        json.dump(self.cfg, open(STATE_FILE, "w"))
+
+    def apply_theme(self):
+        rgb, hx = ACCENTS.get(self.cfg["accent"], ACCENTS["Lavender"])
+        op = self.cfg["opacity"]
+        r = 999 if self.cfg["pill"] else 14
+        br = 999 if self.cfg["pill"] else 10
+        css = f"""
+        .dock {{ background-color: rgba(17,17,23,{op:.2f}); border-radius: {r}px; }}
+        .clock-chip, button.pill, .stats-hud {{ border-radius: {br}px; }}
+        button.on, button.chip-on {{ background-color: rgba({rgb},0.22); border-color: rgba({rgb},0.55); color: {hx}; }}
+        .fps-hi {{ color: {hx}; }}
+        """.encode()
+        self.dyn_css.load_from_data(css)
+
+    def apply_vis(self):
+        m = {
+            "v_clock": self.pills.get("clock"), "v_rec": self.rec_btn,
+            "v_clip": self.pills.get("clip"), "v_clips": self.pills.get("clips"),
+            "v_recs": self.pills.get("recs"), "v_lclip": self.pills.get("lclip"),
+            "v_lrec": self.pills.get("lrec"), "v_stats": self.stats_btn,
+            "v_rgb": self.rgb_btn,
+        }
+        for k, w in m.items():
+            if w:
+                w.set_visible(bool(self.cfg.get(k, True)))
+
+    def read_hw(self):
+        cpu = 0
+        try:
+            v = [int(x) for x in open("/proc/stat").readline().split()[1:]]
+            idle = v[3] + (v[4] if len(v) > 4 else 0)
+            tot = sum(v)
+            if self.prev_tot and tot > self.prev_tot:
+                cpu = int(round(100 * (tot - self.prev_tot - (idle - self.prev_idle)) / (tot - self.prev_tot)))
+            self.prev_idle, self.prev_tot = idle, tot
+        except Exception:
+            pass
+        ram = 0.0
+        try:
+            mi = {k: int(v.split()[0]) for k, v in (l.split(":", 1) for l in open("/proc/meminfo"))}
+            ram = (mi["MemTotal"] - mi["MemAvailable"]) / 1048576.0
+        except Exception:
+            pass
+        gpu = "--"
+        for p in glob.glob("/sys/class/drm/card*/device/gpu_busy_percent"):
+            try:
+                gpu = f"{open(p).read().strip()}%"
+                break
+            except Exception:
+                pass
+        temp = "--"
+        for p in sorted(glob.glob("/sys/class/hwmon/hwmon*/temp1_input")):
+            try:
+                t = int(open(p).read().strip()) // 1000
+                if 20 <= t <= 115:
+                    temp = f"{t}°"
+                    break
+            except Exception:
+                pass
+        fps = "--"
+        try:
+            candidates = (
+                glob.glob(f"{MANGO_DIR}/*.csv")
+                + glob.glob("/tmp/MangoHud*.csv")
+                + glob.glob(f"{HOME}/.var/app/*/data/*.csv")
+                + glob.glob(f"{HOME}/.var/app/*/data/*/*.csv")
+            )
+            recent = [lp for lp in candidates if time.time() - os.path.getmtime(lp) < 2.5]
+            recent.sort(key=os.path.getmtime, reverse=True)
+            for lp in recent:
+                with open(lp, "rb") as f:
+                    head = f.read(512).decode(errors="ignore").splitlines()
+                    fps_col = 0
+                    for hline in head:
+                        if "fps" in hline.lower() and "," in hline:
+                            cols = [c.strip().lower() for c in hline.split(",")]
+                            if "fps" in cols:
+                                fps_col = cols.index("fps")
+                            break
+                    f.seek(max(0, os.path.getsize(lp) - 512))
+                    for line in reversed(f.read().decode(errors="ignore").splitlines()):
+                        parts = line.split(",")
+                        if len(parts) > fps_col:
+                            val = parts[fps_col].strip()
+                            if val.replace(".", "", 1).isdigit() and 1 <= float(val) <= 1000:
+                                fps = int(round(float(val)))
+                                raise StopIteration
+        except StopIteration:
+            pass
+        except Exception:
+            pass
+        return fps, cpu, ram, gpu, temp
+
+    def tick_stats(self):
+        if self.stats_win and self.stats_win.get_visible():
+            fps, cpu, ram, gpu, temp = self.read_hw()
+            self.s_vals["fps"].set_text(str(fps))
+            self.s_vals["cpu"].set_text(f"{cpu}%")
+            self.s_vals["ram"].set_text(f"{ram:.1f}G")
+            self.s_vals["gpu"].set_text(gpu)
+            self.s_vals["temp"].set_text(temp)
+        return True
+
+    def on_frame(self, w, clk):
+        now = clk.get_frame_time() / 1e6
+        self.ticks.append(now)
+        while self.ticks and self.ticks[0] < now - 0.5:
+            self.ticks.pop(0)
+        if len(self.ticks) >= 2 and self.ticks[-1] > self.ticks[0]:
+            self.comp_fps = int(round((len(self.ticks) - 1) / (self.ticks[-1] - self.ticks[0])))
+        return True
+
+    def rec_pids(self):
+        out = []
+        for d in glob.glob("/proc/[0-9]*"):
+            try:
+                args = [a.decode(errors="ignore") for a in open(f"{d}/cmdline", "rb").read().split(bytes([0])) if a]
+                if args and os.path.basename(args[0]) == "gpu-screen-recorder" and "-r" not in args:
+                    out.append(int(os.path.basename(d)))
+            except Exception:
+                pass
+        return out
+
+    def tick_rec(self):
+        if self.rec_btn:
+            if self.rec_pids():
+                self.rec_lbl.set_text("Stop Recording")
+                self.rec_img.set_from_icon_name("media-playback-stop-symbolic")
+                self.rec_btn.add_css_class("pill-rec-live")
+            else:
+                self.rec_lbl.set_text("Record")
+                self.rec_img.set_from_icon_name("media-record-symbolic")
+                self.rec_btn.remove_css_class("pill-rec-live")
+        return True
+
+    def rgb_state_path(self):
+        return f"{HOME}/.cache/openrgb_state"
+
+    def orgb_cmd(self, *args):
+        has_srv = subprocess.call(["pgrep", "-x", "openrgb"], stdout=subprocess.DEVNULL) == 0
+        return ["openrgb", "--client", "localhost", *args] if has_srv else ["openrgb", *args]
+
+    def rgb_is_on(self):
+        try:
+            out = subprocess.check_output(self.orgb_cmd("--list-devices"), text=True, stderr=subprocess.DEVNULL, timeout=2)
+            for l in out.splitlines():
+                if "Colors:" in l:
+                    hx = [c.strip() for c in l.split("Colors:", 1)[1].split(",") if c.strip()]
+                    if hx:
+                        on = any(c != "000000" for c in hx)
+                        os.makedirs(os.path.dirname(self.rgb_state_path()), exist_ok=True)
+                        open(self.rgb_state_path(), "w").write("on" if on else "off")
+                        return on
+        except Exception:
+            pass
+        st_file = self.rgb_state_path()
+        if os.path.exists(st_file):
+            return open(st_file).read().strip() == "on"
+        return True
+
+    def sync_rgb(self):
+        if self.rgb_btn:
+            self.rgb_btn.add_css_class("on") if self.rgb_is_on() else self.rgb_btn.remove_css_class("on")
+
+    def toggle_rgb(self):
+        on = not self.rgb_is_on()
+        st_file = self.rgb_state_path()
+        os.makedirs(os.path.dirname(st_file), exist_ok=True)
+        open(st_file, "w").write("on" if on else "off")
+        if on:
+            self.rgb_btn.add_css_class("on")
+            profs = sorted(glob.glob(f"{ORGB_DIR}/*.json"))
+            valid = [p for p in profs if "off" not in os.path.basename(p).lower()]
+            if valid:
+                subprocess.Popen(self.orgb_cmd("-p", os.path.splitext(os.path.basename(valid[0]))[0]))
+            else:
+                subprocess.Popen(self.orgb_cmd("-d", "0", "-m", "Static", "-c", "ff8800"))
+        else:
+            self.rgb_btn.remove_css_class("on")
+            subprocess.Popen(self.orgb_cmd("-d", "0", "-m", "Static", "-c", "000000"))
+
+    def make_overlay(self, title, ns, x, y):
+        w = Gtk.Window(application=self, title=title, resizable=False)
+        w.set_hide_on_close(True)
+        LS.init_for_window(w)
+        LS.set_namespace(w, ns)
+        LS.set_layer(w, LS.Layer.OVERLAY)
+        LS.set_anchor(w, LS.Edge.TOP, True)
+        LS.set_anchor(w, LS.Edge.LEFT, True)
+        LS.set_margin(w, LS.Edge.LEFT, int(round(x)))
+        LS.set_margin(w, LS.Edge.TOP, int(round(y)))
+        LS.set_keyboard_mode(w, LS.KeyboardMode.NONE)
+        return w
+
+    def attach_drag(self, widget, win, kx, ky):
+        g = Gtk.GestureDrag()
+        def _upd(_, dx, dy):
+            self.cfg[kx] = max(0.0, min(1750.0, self.cfg[kx] + dx))
+            self.cfg[ky] = max(0.0, min(1020.0, self.cfg[ky] + dy))
+            LS.set_margin(win, LS.Edge.LEFT, int(round(self.cfg[kx])))
+            LS.set_margin(win, LS.Edge.TOP, int(round(self.cfg[ky])))
+        g.connect("drag-update", _upd)
+        g.connect("drag-end", lambda *_: self.save_cfg())
+        widget.add_controller(g)
+
+    def apply_ct(self):
+        if self.stats_win and self.stats_win.get_surface():
+            self.stats_win.get_surface().set_input_region(cairo.Region() if self.cfg["clickthrough"] else None)
+
+    def build_stats(self):
+        w = self.make_overlay("Stats HUD", "stats-hud-overlay", self.cfg["hx"], self.cfg["hy"])
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10, css_classes=["stats-hud"])
+        box.set_margin_top(4); box.set_margin_bottom(8); box.set_margin_start(8); box.set_margin_end(8)
+        items = [("fps", "FPS", True), ("cpu", "CPU", False), ("ram", "RAM", False), ("gpu", "GPU", False), ("temp", "TEMP", False)]
+        for i, (k, lbl, hi) in enumerate(items):
+            if i > 0:
+                box.append(Gtk.Label(label="|", css_classes=["stat-sep"]))
+            col = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+            v = Gtk.Label(label="--", css_classes=["stat-val", "fps-hi"] if hi else ["stat-val"])
+            t = Gtk.Label(label=lbl, css_classes=["stat-lbl"])
+            col.append(v); col.append(t)
+            box.append(col)
+            self.s_vals[k] = v
+        self.attach_drag(box, w, "hx", "hy")
+        w.connect("map", lambda *_: self.apply_ct())
+        w.add_tick_callback(self.on_frame)
+        w.set_child(box)
+        self.stats_win = w
+
+    def toggle_stats(self):
+        self.cfg["stats_on"] = not self.cfg["stats_on"]
+        self.save_cfg()
+        if self.cfg["stats_on"]:
+            self.stats_btn.add_css_class("on")
+            self.tick_stats()
+            self.stats_win.set_visible(True); self.stats_win.present()
+            GLib.timeout_add(80, lambda: (self.apply_ct(), False)[1])
+            if self.win and self.win.get_visible():
+                self.win.present()
+        else:
+            self.stats_btn.remove_css_class("on")
+            self.stats_win.set_visible(False)
+
+    def restart_buf(self):
+        for d in glob.glob("/proc/[0-9]*"):
+            try:
+                args = [a.decode(errors="ignore") for a in open(f"{d}/cmdline", "rb").read().split(bytes([0])) if a]
+                if args and os.path.basename(args[0]) == "gpu-screen-recorder" and "-r" in args:
+                    os.kill(int(os.path.basename(d)), signal.SIGINT)
+            except Exception:
+                pass
+        def _go():
+            aud = "default_output|default_input" if self.cfg["mic"] else "default_output"
+            os.makedirs(CLIPS_DIR, exist_ok=True)
+            subprocess.Popen(["gpu-screen-recorder", "-w", "screen", "-s", self.cfg["res"], "-f", str(self.cfg["fps"]), "-r", str(self.cfg["dur"]), "-replay-storage", "ram", "-a", aud, "-c", "mp4", "-o", CLIPS_DIR])
+            return False
+        GLib.timeout_add(450, _go)
+
+    def apply_capture_rules(self):
+        bar_hide = True
+        stats_hide = False
+        lua_path = f"{HOME}/.config/caelestia/hypr-user.lua"
+        try:
+            lines = [l for l in open(lua_path).readlines() if not any(ns in l for ns in ("media-hub-overlay", "media-hub-settings", "stats-hud-overlay"))]
+            nl = chr(10)
+            if bar_hide:
+                lines.append('hl.layer_rule({ match = { namespace = "media-hub-overlay" }, no_screen_share = true })' + nl)
+                lines.append('hl.layer_rule({ match = { namespace = "media-hub-settings" }, no_screen_share = true })' + nl)
+            if stats_hide:
+                lines.append('hl.layer_rule({ match = { namespace = "stats-hud-overlay" }, no_screen_share = true })' + nl)
+            open(lua_path, "w").writelines(lines)
+            subprocess.Popen(["hyprctl", "reload"])
+        except Exception:
+            pass
+
+    def detect_social_apps(self):
+        candidates = [
+            ("Vesktop", ["vesktop"], "org.vencord.Vesktop"),
+            ("Discord", ["discord"], "com.discordapp.Discord"),
+            ("Steam", ["steam"], "com.valvesoftware.Steam"),
+            ("TeamSpeak", ["teamspeak3", "teamspeak"], "com.teamspeak.TeamSpeak"),
+            ("Mumble", ["mumble"], "info.mumble.Mumble"),
+            ("Element", ["element-desktop"], "im.riot.Riot"),
+            ("Telegram", ["Telegram", "telegram-desktop"], "org.telegram.desktop"),
+        ]
+        found = []
+        fp_list = ""
+        try:
+            fp_list = subprocess.check_output(["flatpak", "list", "--app", "--columns=application"], text=True, stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
+        for name, bins, fpid in candidates:
+            if any(shutil.which(b) for b in bins) or (fpid and fpid in fp_list):
+                found.append(name)
+        return found
+
+    def detect_active_vc(self):
+        if self.cfg.get("in_vc", False):
+            return True
+        try:
+            out = subprocess.check_output(["pactl", "list", "source-outputs"], text=True, stderr=subprocess.DEVNULL)
+            for block in out.split("Source Output #")[1:]:
+                bl = block.lower()
+                if "corked: no" in bl and any(k in bl for k in ("discord", "vesktop", "steam", "mumble", "teamspeak", "telegram", "webrtc")):
+                    return True
+        except Exception:
+            pass
+        return False
+
+    def apply_shortcut(self, kind, new_bind):
+        new_bind = new_bind.strip().upper().replace("CTRL", "CONTROL")
+        if not new_bind:
+            return
+        cfg_key = {"bar": "shortcut", "clip": "clip_shortcut", "rec": "rec_shortcut"}[kind]
+        old_bind = self.cfg.get(cfg_key, "").strip().upper().replace("CTRL", "CONTROL")
+        self.cfg[cfg_key] = new_bind
+        self.save_cfg()
+        btn = getattr(self, f"sc_btn_{kind}", None)
+        if btn:
+            btn.set_label(new_bind)
+
+        q = chr(34)
+        nl = chr(10)
+        cmd_map = {
+            "bar": f"{HOME}/.local/bin/media-menu",
+            "clip": os.path.expanduser("~/.local/bin/hypr-clip-save"),
+            "rec": os.path.expanduser("~/.local/bin/hypr-rec-toggle"),
+        }
+        target_cmd = cmd_map[kind]
+
+        lua_p = f"{HOME}/.config/caelestia/hypr-user.lua"
+        if os.path.exists(lua_p):
+            try:
+                needles = [target_cmd, f"hl.bind({q}{old_bind}{q}", f"hl.unbind({q}{old_bind}{q}"] if old_bind else [target_cmd]
+                if kind == "rec":
+                    needles.append("caelestia record")
+                lines = [l for l in open(lua_p).readlines() if not any(n in l for n in needles)]
+                lines.append("hl.unbind(" + q + new_bind + q + ")" + nl)
+                lines.append("hl.bind(" + q + new_bind + q + ", hl.dsp.exec_cmd(" + q + target_cmd + q + "))" + nl)
+                open(lua_p, "w").writelines(lines)
+            except Exception:
+                pass
+
+        hypr_p = f"{HOME}/.config/hypr/hyprland.conf"
+        if os.path.exists(hypr_p) and not os.path.exists(lua_p):
+            try:
+                lines = [l for l in open(hypr_p).readlines() if target_cmd not in l]
+                parts = [x.strip() for x in new_bind.split("+")]
+                key = parts[-1]
+                mods = " ".join(parts[:-1])
+                lines.append("bind = " + mods + ", " + key + ", exec, " + target_cmd + nl)
+                open(hypr_p, "w").writelines(lines)
+            except Exception:
+                pass
+
+        subprocess.Popen(["hyprctl", "reload"])
+
+    def open_shortcut_picker(self, kind="bar"):
+        cfg_key = {"bar": "shortcut", "clip": "clip_shortcut", "rec": "rec_shortcut"}[kind]
+        default_val = {"bar": "SUPER + G", "clip": "SUPER + ALT + G", "rec": "SUPER + ALT + R"}[kind]
+        sw = self.make_overlay("Set Shortcut", "media-hub-shortcut", self.cfg["sx"] + 20, self.cfg["sy"] + 60)
+        LS.set_keyboard_mode(sw, LS.KeyboardMode.EXCLUSIVE)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["panel"])
+        box.set_size_request(340, -1)
+
+        box.append(Gtk.Label(label="Press desired key combo (or type e.g. SUPER + B)", css_classes=["lbl"]))
+        ent = Gtk.Entry(placeholder_text="Press keys now...", hexpand=True)
+        ent.set_text(self.cfg.get(cfg_key, default_val))
+
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        save_b = Gtk.Button(label="Save Bind", css_classes=["chip", "chip-on"], hexpand=True)
+        cancel_b = Gtk.Button(label="Cancel", css_classes=["chip"], hexpand=True)
+
+        def _commit(*_):
+            val = ent.get_text().strip().upper()
+            if val:
+                self.apply_shortcut(kind, val)
+            sw.destroy()
+
+        def _on_key(_, keyval, keycode, state):
+            if keyval == Gdk.KEY_Escape:
+                sw.destroy()
+                return True
+            if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and not (state & (Gdk.ModifierType.SUPER_MASK | Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.CONTROL_MASK)):
+                _commit()
+                return True
+            mod_names = {
+                Gdk.KEY_Super_L, Gdk.KEY_Super_R, Gdk.KEY_Control_L, Gdk.KEY_Control_R,
+                Gdk.KEY_Alt_L, Gdk.KEY_Alt_R, Gdk.KEY_Shift_L, Gdk.KEY_Shift_R,
+                Gdk.KEY_Meta_L, Gdk.KEY_Meta_R
+            }
+            if keyval in mod_names:
+                return True
+            mods = []
+            if state & Gdk.ModifierType.SUPER_MASK:
+                mods.append("SUPER")
+            if state & Gdk.ModifierType.CONTROL_MASK:
+                mods.append("CONTROL")
+            if state & Gdk.ModifierType.ALT_MASK:
+                mods.append("ALT")
+            if state & Gdk.ModifierType.SHIFT_MASK:
+                mods.append("SHIFT")
+            kname = (Gdk.keyval_name(keyval) or "").upper()
+            if kname:
+                combo = " + ".join(mods + [kname]) if mods else kname
+                ent.set_text(combo)
+                return True
+            return False
+
+        kc = Gtk.EventControllerKey()
+        kc.connect("key-pressed", _on_key)
+        sw.add_controller(kc)
+
+        save_b.connect("clicked", _commit)
+        cancel_b.connect("clicked", lambda *_: sw.destroy())
+        row.append(save_b); row.append(cancel_b)
+        box.append(ent); box.append(row)
+        sw.set_child(box)
+        sw.present()
+        ent.grab_focus()
+
+    def check_for_updates(self, btn):
+        btn.set_label("Checking...")
+        btn.set_sensitive(False)
+
+        def _worker():
+            repo = None
+            for cand in (f"{HOME}/hypr-media-hub", f"{HOME}/.local/share/hypr-media-hub"):
+                if os.path.isdir(os.path.join(cand, ".git")):
+                    repo = cand
+                    break
+
+            msg = "Up to date"
+            has_upd = False
+            if repo:
+                try:
+                    subprocess.run(["git", "-C", repo, "fetch", "--quiet"], timeout=8, stderr=subprocess.DEVNULL)
+                    cnt = subprocess.check_output(["git", "-C", repo, "rev-list", "HEAD..@{u}", "--count"], text=True, stderr=subprocess.DEVNULL).strip()
+                    if cnt.isdigit() and int(cnt) > 0:
+                        msg = f"Update ({cnt}) — Install"
+                        has_upd = True
+                    else:
+                        msg = "Up to date"
+                except Exception:
+                    msg = "No git remote set"
+            else:
+                try:
+                    out = subprocess.check_output(["checkupdates"], text=True, stderr=subprocess.DEVNULL, timeout=10)
+                    pkgs = [l for l in out.splitlines() if any(k in l for k in ("gpu-screen-recorder", "mangohud", "gtk4-layer-shell", "openrgb"))]
+                    msg = f"{len(pkgs)} pkg update(s)" if pkgs else "Up to date"
+                except Exception:
+                    msg = "Up to date"
+
+            def _done():
+                btn.set_label(msg)
+                btn.set_sensitive(True)
+                if has_upd and repo:
+                    btn.add_css_class("chip-on")
+                    def _do_pull(*_):
+                        btn.set_label("Updating...")
+                        subprocess.Popen(["sh", "-c", f"git -C {repo} pull && cd {repo} && ./install.sh && notify-send 'Hypr Media Hub' 'Updated! Restarting...' && pkill -f media-menu; {HOME}/.local/bin/media-menu --hidden &"])
+                    btn.connect("clicked", _do_pull)
+                return False
+
+            GLib.idle_add(_done)
+
+        import threading
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def build_settings(self):
+        w = self.make_overlay("Hub Settings", "media-hub-settings", self.cfg["sx"], self.cfg["sy"])
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["panel"])
+        card.set_margin_top(6); card.set_margin_bottom(12); card.set_margin_start(12); card.set_margin_end(12)
+        card.set_size_request(420, -1)
+
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        hdr.append(Gtk.Image.new_from_icon_name("view-grid-symbolic"))
+        hdr.append(Gtk.Label(label="Settings", css_classes=["lbl"], hexpand=True, halign=Gtk.Align.START))
+        xb = Gtk.Button(css_classes=["chip"])
+        xb.set_child(Gtk.Image.new_from_icon_name("window-close-symbolic"))
+        xb.connect("clicked", lambda *_: self.toggle_settings())
+        hdr.append(xb)
+        self.attach_drag(hdr, w, "sx", "sy")
+        card.append(hdr)
+
+        card.append(Gtk.Label(label="APPEARANCE", css_classes=["sec"], halign=Gtk.Align.START))
+        r1 = Gtk.Box(spacing=4)
+        ab = {}
+        for k in ACCENTS:
+            b = Gtk.Button(label=k, css_classes=["chip", "chip-on"] if self.cfg["accent"] == k else ["chip"], hexpand=True)
+            ab[k] = b; r1.append(b)
+        for k, b in ab.items():
+            b.connect("clicked", lambda _, n=k: (self.cfg.update({"accent": n}), self.save_cfg(), [x.add_css_class("chip-on") if m == n else x.remove_css_class("chip-on") for m, x in ab.items()], self.apply_theme()))
+        card.append(r1)
+
+        r2 = Gtk.Box(spacing=4)
+        sb = {}
+        for lbl, val in [("Pill", True), ("Card", False)]:
+            b = Gtk.Button(label=lbl, css_classes=["chip", "chip-on"] if self.cfg["pill"] == val else ["chip"], hexpand=True)
+            sb[val] = b; r2.append(b)
+        for val, b in sb.items():
+            b.connect("clicked", lambda _, v=val: (self.cfg.update({"pill": v}), self.save_cfg(), [x.add_css_class("chip-on") if m == v else x.remove_css_class("chip-on") for m, x in sb.items()], self.apply_theme()))
+        ob = {}
+        for lbl, val in [("80%", 0.80), ("92%", 0.92), ("98%", 0.98)]:
+            b = Gtk.Button(label=lbl, css_classes=["chip", "chip-on"] if abs(self.cfg["opacity"] - val) < 0.02 else ["chip"], hexpand=True)
+            ob[val] = b; r2.append(b)
+        for val, b in ob.items():
+            b.connect("clicked", lambda _, v=val: (self.cfg.update({"opacity": v}), self.save_cfg(), [x.add_css_class("chip-on") if abs(m - v) < 0.02 else x.remove_css_class("chip-on") for m, x in ob.items()], self.apply_theme()))
+        card.append(r2)
+
+        card.append(Gtk.Label(label="BAR ITEMS", css_classes=["sec"], halign=Gtk.Align.START))
+        gr1, gr2 = Gtk.Box(spacing=4), Gtk.Box(spacing=4)
+        for lbl, k, row in [("Clock","v_clock",gr1),("Record","v_rec",gr1),("Clip","v_clip",gr1),("Stats","v_stats",gr1),("RGB","v_rgb",gr1),("Clips","v_clips",gr2),("Recs","v_recs",gr2),("Last Clip","v_lclip",gr2),("Last Rec","v_lrec",gr2)]:
+            b = Gtk.Button(label=lbl, css_classes=["chip", "chip-on"] if self.cfg.get(k, True) else ["chip"], hexpand=True)
+            def _tv(btn, key=k):
+                nv = not self.cfg.get(key, True)
+                self.cfg[key] = nv; self.save_cfg()
+                btn.add_css_class("chip-on") if nv else btn.remove_css_class("chip-on")
+                self.apply_vis()
+            b.connect("clicked", _tv)
+            row.append(b)
+        card.append(gr1); card.append(gr2)
+
+        card.append(Gtk.Label(label="REPLAY BUFFER", css_classes=["sec"], halign=Gtk.Align.START))
+        cr = Gtk.Box(spacing=4)
+        db = {}
+        for s in [30, 60, 120]:
+            b = Gtk.Button(label=f"{s}s", css_classes=["chip", "chip-on"] if self.cfg["dur"] == s else ["chip"], hexpand=True)
+            db[s] = b; cr.append(b)
+        for s, b in db.items():
+            b.connect("clicked", lambda _, v=s: (self.cfg.update({"dur": v}), self.save_cfg(), [x.add_css_class("chip-on") if m == v else x.remove_css_class("chip-on") for m, x in db.items()], self.restart_buf()))
+        qb = {}
+        for nm, rs, fp in [("720p30","1280x720",30),("720p60","1280x720",60),("1080p60","1920x1080",60)]:
+            b = Gtk.Button(label=nm, css_classes=["chip", "chip-on"] if self.cfg["res"] == rs and self.cfg["fps"] == fp else ["chip"], hexpand=True)
+            qb[nm] = (b, rs, fp); cr.append(b)
+        for nm, (b, rs, fp) in qb.items():
+            b.connect("clicked", lambda _, n=nm, r=rs, f=fp: (self.cfg.update({"res": r, "fps": f}), self.save_cfg(), [x[0].add_css_class("chip-on") if m == n else x[0].remove_css_class("chip-on") for m, x in qb.items()], self.restart_buf()))
+        card.append(cr)
+
+        for lbl, key, fn in [
+            ("Include Mic in Clips", "mic", lambda st: (self.cfg.update({"mic": st}), self.save_cfg(), self.restart_buf())),
+            ("Stats HUD Click-Through", "clickthrough", lambda st: (self.cfg.update({"clickthrough": st}), self.save_cfg(), self.apply_ct())),
+        ]:
+            sr = Gtk.Box(spacing=8)
+            sr.append(Gtk.Label(label=lbl, css_classes=["lbl"], hexpand=True, halign=Gtk.Align.START))
+            sw = Gtk.Switch(active=bool(self.cfg[key]))
+            sw.connect("state-set", lambda _, st, f=fn: (f(bool(st)), False)[1])
+            sr.append(sw)
+            card.append(sr)
+
+        card.append(Gtk.Label(label="SHORTCUTS", css_classes=["sec"], halign=Gtk.Align.START))
+        for lbl_txt, kind, cfg_k, d_val in [
+            ("Toggle Bar", "bar", "shortcut", "SUPER + G"),
+            ("Save Clip", "clip", "clip_shortcut", "SUPER + ALT + G"),
+            ("Toggle Record", "rec", "rec_shortcut", "SUPER + ALT + R"),
+        ]:
+            r = Gtk.Box(spacing=8)
+            r.append(Gtk.Label(label=lbl_txt, css_classes=["lbl"], hexpand=True, halign=Gtk.Align.START))
+            b = Gtk.Button(label=self.cfg.get(cfg_k, d_val), css_classes=["chip", "chip-on"])
+            b.connect("clicked", lambda _, k=kind: self.open_shortcut_picker(k))
+            setattr(self, f"sc_btn_{kind}", b)
+            r.append(b)
+            card.append(r)
+
+        card.append(Gtk.Label(label="SYSTEM", css_classes=["sec"], halign=Gtk.Align.START))
+        tr = Gtk.Box(spacing=6)
+        ub = Gtk.Button(label="Check for Updates", css_classes=["chip"], hexpand=True)
+        ub.connect("clicked", lambda b: self.check_for_updates(b))
+        rb = Gtk.Button(label="Reset Positions", css_classes=["chip"], hexpand=True)
+        rb.connect("clicked", lambda *_: self.reset_pos())
+        tr.append(ub); tr.append(rb)
+        card.append(tr)
+
+        w.set_child(card)
+        self.set_win = w
+
+    def reset_pos(self):
+        self.cfg.update({"x": 340.0, "y": 14.0, "sx": 540.0, "sy": 74.0, "hx": 20.0, "hy": 20.0})
+        self.save_cfg()
+        for win, kx, ky in [(self.win, "x", "y"), (self.set_win, "sx", "sy"), (self.stats_win, "hx", "hy"), (self.party_win, "px", "py")]:
+            if win:
+                LS.set_margin(win, LS.Edge.LEFT, int(self.cfg[kx]))
+                LS.set_margin(win, LS.Edge.TOP, int(self.cfg[ky]))
+
+    def toggle_settings(self):
+        if not self.set_win:
+            self.build_settings()
+        if self.set_win.get_visible():
+            self.set_win.set_visible(False)
+            self.set_btn.remove_css_class("on")
+        else:
+            self.set_win.set_visible(True); self.set_win.present()
+            self.set_btn.add_css_class("on")
+
+    def build_ui(self):
+        p0 = Gtk.CssProvider()
+        p0.load_from_path(CSS_FILE)
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), p0, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        self.dyn_css = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), self.dyn_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+        self.apply_theme()
+
+        self.build_stats()
+        w = self.make_overlay("Media Hub", "media-hub-overlay", self.cfg["x"], self.cfg["y"])
+        dock = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, css_classes=["dock"])
+        dock.set_margin_top(4); dock.set_margin_bottom(8); dock.set_margin_start(8); dock.set_margin_end(8)
+
+        grip = Gtk.Image.new_from_icon_name("view-grid-symbolic")
+        grip.set_pixel_size(14); grip.add_css_class("grip")
+        self.attach_drag(grip, w, "x", "y")
+        dock.append(grip)
+
+        self.clock_lbl = Gtk.Label(label=time.strftime("%H:%M"), css_classes=["clock-chip"])
+        self.pills["clock"] = self.clock_lbl
+        dock.append(self.clock_lbl)
+
+        self.rec_btn = Gtk.Button(css_classes=["pill"])
+        rr = Gtk.Box(spacing=6)
+        self.rec_img = Gtk.Image.new_from_icon_name("media-record-symbolic")
+        self.rec_lbl = Gtk.Label(label="Record")
+        rr.append(self.rec_img); rr.append(self.rec_lbl)
+        self.rec_btn.set_child(rr)
+        self.rec_btn.connect("clicked", lambda *_: self.toggle_rec())
+        dock.append(self.rec_btn)
+
+        for k, ic, tx, cb in [
+            ("clip", "document-save-symbolic", "Clip", lambda: subprocess.Popen([os.path.expanduser("~/.local/bin/hypr-clip-save")])),
+            ("clips", "folder-videos-symbolic", "Clips", lambda: subprocess.Popen(["xdg-open", CLIPS_DIR])),
+            ("recs", "camera-video-symbolic", "Recordings", lambda: subprocess.Popen(["xdg-open", RECS_DIR])),
+            ("lclip", "media-playback-start-symbolic", "Latest Clip", lambda: self.play_last(CLIPS_DIR, "*.mp4")),
+            ("lrec", "media-playback-start-symbolic", "Latest Rec", lambda: self.play_last(RECS_DIR, "*")),
+        ]:
+            b = Gtk.Button(css_classes=["pill"])
+            r = Gtk.Box(spacing=6)
+            r.append(Gtk.Image.new_from_icon_name(ic))
+            r.append(Gtk.Label(label=tx))
+            b.set_child(r)
+            b.connect("clicked", lambda _, f=cb: f())
+            self.pills[k] = b
+            dock.append(b)
+
+        self.stats_btn = Gtk.Button(css_classes=["pill", "on"] if self.cfg["stats_on"] else ["pill"])
+        sr = Gtk.Box(spacing=6)
+        sr.append(Gtk.Image.new_from_icon_name("utilities-system-monitor-symbolic"))
+        sr.append(Gtk.Label(label="Stats"))
+        self.stats_btn.set_child(sr)
+        self.stats_btn.connect("clicked", lambda *_: self.toggle_stats())
+        dock.append(self.stats_btn)
+
+        self.rgb_btn = Gtk.Button(css_classes=["pill"])
+        gbr = Gtk.Box(spacing=6)
+        gbr.append(Gtk.Image.new_from_icon_name("display-brightness-symbolic"))
+        gbr.append(Gtk.Label(label="RGB"))
+        self.rgb_btn.set_child(gbr)
+        self.rgb_btn.connect("clicked", lambda *_: self.toggle_rgb())
+        dock.append(self.rgb_btn)
+
+        self.set_btn = Gtk.Button(css_classes=["pill"])
+        self.set_btn.set_child(Gtk.Image.new_from_icon_name("emblem-system-symbolic"))
+        self.set_btn.connect("clicked", lambda *_: self.toggle_settings())
+        dock.append(self.set_btn)
+
+        self.apply_vis(); self.tick_rec(); self.sync_rgb(); self.apply_capture_rules()
+        if self.cfg["stats_on"]:
+            self.tick_stats(); self.stats_win.set_visible(True); self.stats_win.present()
+
+        GLib.timeout_add_seconds(1, lambda: (self.clock_lbl.set_text(time.strftime("%H:%M")), True)[1])
+        GLib.timeout_add(400, self.tick_stats)
+        GLib.timeout_add(750, self.tick_rec)
+
+        w.set_child(dock)
+        self.win = w
+
+    def toggle_rec(self):
+        pids = self.rec_pids()
+        if pids:
+            subprocess.Popen(["caelestia", "record"])
+            for p in pids:
+                try:
+                    os.kill(p, signal.SIGINT)
+                except Exception:
+                    pass
+        else:
+            subprocess.Popen(["caelestia", "record", "-s"] if shutil.which("caelestia") else ["gpu-screen-recorder", "-w", "screen", "-f", "60", "-a", "default_output", "-c", "mp4", "-o", f"{RECS_DIR}/rec_{time.strftime('%Y-%m-%d_%H-%M-%S')}.mp4"])
+        GLib.timeout_add(450, lambda: (self.tick_rec(), False)[1])
+
+    def play_last(self, folder, pat):
+        fs = sorted(glob.glob(f"{folder}/{pat}"), key=os.path.getmtime, reverse=True)
+        subprocess.Popen(["mpv", fs[0]] if fs else ["notify-send", "Media Hub", "Folder is empty"])
+
+    def do_activate(self):
+        if not self.held:
+            self.hold(); self.held = True
+        if not self.win:
+            self.build_ui()
+            if self.hidden:
+                self.hidden = False; self.win.set_visible(False); return
+            self.win.present(); return
+        if self.win.get_visible():
+            self.win.set_visible(False)
+            if self.set_win and self.set_win.get_visible():
+                self.set_win.set_visible(False); self.set_btn.remove_css_class("on")
+        else:
+            self.tick_rec(); self.sync_rgb(); self.win.set_visible(True); self.win.present()
+
+Hub(hidden="--hidden" in sys.argv).run()

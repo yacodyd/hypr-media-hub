@@ -1,0 +1,95 @@
+window {
+    background: transparent;
+}
+.dock {
+    background-color: rgba(17, 17, 23, var(--op, 0.92));
+    border-radius: var(--rad, 999px);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    padding: 6px 10px;
+}
+.grip {
+    color: rgba(255, 255, 255, 0.32);
+    padding: 0 5px 0 3px;
+}
+.grip:hover {
+    color: rgba(255, 255, 255, 0.78);
+}
+.clock-chip {
+    padding: 6px 11px;
+    border-radius: var(--btn-rad, 999px);
+    background-color: rgba(255, 255, 255, 0.04);
+    font-weight: 600;
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+    color: rgba(255, 255, 255, 0.88);
+}
+button.pill {
+    border-radius: var(--btn-rad, 999px);
+    background-color: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    padding: 6px 13px;
+    font-weight: 500;
+    font-size: 12.5px;
+    color: rgba(255, 255, 255, 0.90);
+    transition: background-color 140ms ease, border-color 140ms ease;
+}
+button.pill:hover {
+    background-color: rgba(255, 255, 255, 0.12);
+    border-color: rgba(255, 255, 255, 0.16);
+}
+button.pill-rec-live {
+    background-color: rgba(243, 139, 168, 0.24);
+    border-color: rgba(243, 139, 168, 0.55);
+    color: #f38ba8;
+}
+.stats-hud {
+    background-color: rgba(15, 15, 21, 0.88);
+    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    padding: 8px 14px;
+}
+.stat-val {
+    font-weight: 700;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: #f5f5f7;
+}
+.stat-lbl {
+    font-weight: 600;
+    font-size: 10.5px;
+    letter-spacing: 0.4px;
+    color: rgba(255, 255, 255, 0.48);
+}
+.stat-sep {
+    color: rgba(255, 255, 255, 0.14);
+}
+.panel {
+    background-color: rgba(17, 17, 23, 0.96);
+    border-radius: 18px;
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    padding: 16px;
+}
+.sec {
+    font-weight: 700;
+    font-size: 10.5px;
+    letter-spacing: 0.8px;
+    color: rgba(255, 255, 255, 0.42);
+    margin-top: 6px;
+}
+.lbl {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.88);
+}
+button.chip {
+    border-radius: 999px;
+    background-color: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    padding: 4px 10px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.82);
+}
+button.chip:hover {
+    background-color: rgba(255, 255, 255, 0.14);
+}
