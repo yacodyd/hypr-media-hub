@@ -409,17 +409,12 @@ class Hub(Adw.Application):
         threading.Thread(target=_bg, daemon=True).start()
 
     def refresh_rgb_async(self):
-        cur_mt = self._orgb_dir_mtime()
-        prev_mt = getattr(self, "_last_orgb_mt", None)
-        if prev_mt is None:
-            self._last_orgb_mt = cur_mt
-        elif cur_mt > prev_mt and not getattr(self, "_ignore_orgb_mt", False):
-            self._last_orgb_mt = cur_mt
-            if not self.rgb_is_on():
-                self.cfg["rgb_on"] = True
-                self.save_cfg()
-        self.sync_rgb()
-
+        on = bool(self.cfg.get("rgb_on", True))
+        if hasattr(self, "rgb_btn") and self.rgb_btn:
+            if on:
+                self.rgb_btn.add_css_class("chip-on")
+            else:
+                self.rgb_btn.remove_css_class("chip-on")
     def sync_rgb(self):
         if getattr(self, "rgb_btn", None):
             if self.rgb_is_on():
@@ -447,30 +442,11 @@ class Hub(Adw.Application):
                     daemon=True,
                 ).start()
 
-    def toggle_rgb(self):
-        if not shutil.which("openrgb"):
-            notify("OpenRGB is not installed")
-            return
-        turn_on = not self.rgb_is_on()
-        self.cfg["rgb_on"] = turn_on
+    def toggle_rgb(self, *_):
+        new_on = not bool(self.cfg.get("rgb_on", True))
+        self.cfg["rgb_on"] = new_on
         self.save_cfg()
-        self.sync_rgb()
-
-        hx = self.cfg.get("rgb_color", "#b4befe").strip().lstrip("#") or "b4befe"
-
-        def _bg_toggle(is_on, col):
-            self._ignore_orgb_mt = True
-            try:
-                if not is_on:
-                    subprocess.run(["openrgb", "--mode", "Static", "--color", "000000"], stderr=subprocess.DEVNULL)
-                else:
-                    subprocess.run(["openrgb", "--mode", "Static", "--color", col], stderr=subprocess.DEVNULL)
-            finally:
-                self._last_orgb_mt = self._orgb_dir_mtime()
-                self._ignore_orgb_mt = False
-
-        threading.Thread(target=_bg_toggle, args=(turn_on, hx), daemon=True).start()
-
+        self._apply_startup_rgb()
     def clamp_xy(self, x, y, est_w=380, est_h=60):
         sw, sh = monitor_geometry()
         if x < 0:
