@@ -419,7 +419,7 @@ class Hub(Adw.Application):
 
         subprocess.Popen(["hyprctl", "reload"])
 
-    def check_bind_conflict(self, combo):
+    def check_bind_conflict(self, combo, cached_binds=None):
         parts = [p.strip().upper() for p in combo.split("+")]
         key = parts[-1]
         mods = set(parts[:-1])
@@ -429,8 +429,8 @@ class Hub(Adw.Application):
         if "ALT" in mods: mask |= 8
         if "SUPER" in mods: mask |= 64
         try:
-            out = subprocess.check_output(["hyprctl", "-j", "binds"], text=True, stderr=subprocess.DEVNULL)
-            for b in json.loads(out):
+            binds = cached_binds if cached_binds is not None else json.loads(subprocess.check_output(["hyprctl", "-j", "binds"], text=True, stderr=subprocess.DEVNULL))
+            for b in binds:
                 if int(b.get("modmask", 0)) == mask and str(b.get("key", "")).upper() == key:
                     disp = b.get("dispatcher", "")
                     arg = b.get("arg", "")
@@ -446,27 +446,29 @@ class Hub(Adw.Application):
         cfg_key = {"bar": "shortcut", "clip": "clip_shortcut", "rec": "rec_shortcut"}[kind]
         default_val = {"bar": "SUPER + G", "clip": "SUPER + ALT + G", "rec": "SUPER + ALT + R"}[kind]
 
-        # Enter an empty submap so Hyprland passes SUPER + <key> combos directly to GTK4
-        # Temporarily unbind all active Hyprland binds so nothing fires while recording
+        cached_binds = []
         try:
-            raw_binds = json.loads(subprocess.check_output(["hyprctl", "-j", "binds"], text=True, stderr=subprocess.DEVNULL))
+            cached_binds = json.loads(subprocess.check_output(["hyprctl", "-j", "binds"], text=True, stderr=subprocess.DEVNULL))
             batch = []
-            for b in raw_binds:
+            for b in cached_binds:
                 if b.get("submap", "") != "":
                     continue
                 mm = int(b.get("modmask", 0))
                 k = str(b.get("key", ""))
-                if not k:
-                    continue
+                kc_num = int(b.get("keycode", 0))
                 m_parts = []
                 if mm & 64: m_parts.append("SUPER")
                 if mm & 4: m_parts.append("CTRL")
                 if mm & 8: m_parts.append("ALT")
                 if mm & 1: m_parts.append("SHIFT")
                 m_str = " ".join(m_parts)
-                batch.append(f"keyword unbind {m_str}, {k}")
+                if k:
+                    batch.append(f"keyword unbind {m_str}, {k}")
+                if kc_num > 0:
+                    batch.append(f"keyword unbind {m_str}, code:{kc_num}")
             if batch:
-                subprocess.run(["hyprctl", "--batch", " ; ".join(batch)], stderr=subprocess.DEVNULL)
+                for i in range(0, len(batch), 40):
+                    subprocess.run(["hyprctl", "--batch", " ; ".join(batch[i:i+40])], stderr=subprocess.DEVNULL)
         except Exception:
             pass
 
@@ -534,7 +536,7 @@ class Hub(Adw.Application):
                 combo = " + ".join(mods + [kname]) if mods else kname
                 state_holder["combo"] = combo
                 rec_btn.set_label(combo)
-                conflict = self.check_bind_conflict(combo)
+                conflict = self.check_bind_conflict(combo, cached_binds)
                 if conflict:
                     warn_lbl.set_markup(f"<span foreground='#fab387' weight='bold'>{conflict}</span>")
                     warn_lbl.set_visible(True)
