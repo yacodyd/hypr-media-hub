@@ -27,18 +27,18 @@ pkg_install() {
 
 install_core() {
     if command -v pacman &>/dev/null; then
-        sudo pacman -S --needed python python-gobject python-cairo gtk4 libadwaita gtk4-layer-shell libnotify
+        sudo pacman -S --needed git python python-gobject python-cairo gtk4 libadwaita gtk4-layer-shell libnotify
     elif command -v dnf &>/dev/null; then
-        sudo dnf install -y python3 python3-gobject python3-cairo gtk4 libadwaita gtk4-layer-shell libnotify
+        sudo dnf install -y git python3 python3-gobject python3-cairo gtk4 libadwaita gtk4-layer-shell libnotify
     elif command -v apt &>/dev/null; then
         sudo apt update
-        sudo apt install -y python3 python3-gi python3-cairo gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-gtk4layershell-1.0 libnotify-bin
+        sudo apt install -y git python3 python3-gi python3-cairo gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-gtk4layershell-1.0 libnotify-bin
     elif command -v zypper &>/dev/null; then
-        sudo zypper install -y python3 python3-gobject python3-cairo gtk4 libadwaita gtk4-layer-shell libnotify-tools
+        sudo zypper install -y git python3 python3-gobject python3-cairo gtk4 libadwaita gtk4-layer-shell libnotify-tools
     elif command -v xbps-install &>/dev/null; then
-        sudo xbps-install -Sy python3 python3-gobject python3-cairo gtk4 libadwaita gtk4-layer-shell libnotify
+        sudo xbps-install -Sy git python3 python3-gobject python3-cairo gtk4 libadwaita gtk4-layer-shell libnotify
     elif command -v apk &>/dev/null; then
-        sudo apk add python3 py3-gobject3 py3-cairo gtk4.0 libadwaita gtk4-layer-shell libnotify
+        sudo apk add git python3 py3-gobject3 py3-cairo gtk4.0 libadwaita gtk4-layer-shell libnotify
     elif [ -f /etc/NIXOS ]; then
         echo "NixOS detected! Add: pkgs.python3Packages.pygobject3 pkgs.python3Packages.pycairo pkgs.gtk4 pkgs.libadwaita pkgs.gtk4-layer-shell pkgs.libnotify"
     else
