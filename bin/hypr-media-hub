@@ -422,21 +422,22 @@ class Hub(Adw.Application):
     def open_shortcut_picker(self, kind="bar"):
         cfg_key = {"bar": "shortcut", "clip": "clip_shortcut", "rec": "rec_shortcut"}[kind]
         default_val = {"bar": "SUPER + G", "clip": "SUPER + ALT + G", "rec": "SUPER + ALT + R"}[kind]
-        sw = self.make_overlay("Set Shortcut", "media-hub-shortcut", self.cfg["sx"] + 20, self.cfg["sy"] + 60)
+        sw = self.make_overlay("Record Shortcut", "media-hub-shortcut", self.cfg["sx"] + 20, self.cfg["sy"] + 60)
         LS.set_keyboard_mode(sw, LS.KeyboardMode.EXCLUSIVE)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["panel"])
-        box.set_size_request(340, -1)
+        box.set_size_request(330, -1)
 
-        box.append(Gtk.Label(label="Press desired key combo (or type e.g. SUPER + B)", css_classes=["lbl"]))
-        ent = Gtk.Entry(placeholder_text="Press keys now...", hexpand=True)
-        ent.set_text(self.cfg.get(cfg_key, default_val))
+        box.append(Gtk.Label(label="Press your key combination now...", css_classes=["sec"]))
+        rec_lbl = Gtk.Label(label=self.cfg.get(cfg_key, default_val), css_classes=["lbl"])
+        rec_lbl.set_margin_top(6); rec_lbl.set_margin_bottom(6)
+        state_holder = {"combo": self.cfg.get(cfg_key, default_val)}
 
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         save_b = Gtk.Button(label="Save Bind", css_classes=["chip", "chip-on"], hexpand=True)
         cancel_b = Gtk.Button(label="Cancel", css_classes=["chip"], hexpand=True)
 
         def _commit(*_):
-            val = ent.get_text().strip().upper()
+            val = state_holder["combo"].strip().upper()
             if val:
                 self.apply_shortcut(kind, val)
             sw.destroy()
@@ -445,13 +446,10 @@ class Hub(Adw.Application):
             if keyval == Gdk.KEY_Escape:
                 sw.destroy()
                 return True
-            if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and not (state & (Gdk.ModifierType.SUPER_MASK | Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.CONTROL_MASK)):
-                _commit()
-                return True
             mod_names = {
                 Gdk.KEY_Super_L, Gdk.KEY_Super_R, Gdk.KEY_Control_L, Gdk.KEY_Control_R,
                 Gdk.KEY_Alt_L, Gdk.KEY_Alt_R, Gdk.KEY_Shift_L, Gdk.KEY_Shift_R,
-                Gdk.KEY_Meta_L, Gdk.KEY_Meta_R
+                Gdk.KEY_Meta_L, Gdk.KEY_Meta_R, Gdk.KEY_ISO_Level3_Shift
             }
             if keyval in mod_names:
                 return True
@@ -464,24 +462,32 @@ class Hub(Adw.Application):
                 mods.append("ALT")
             if state & Gdk.ModifierType.SHIFT_MASK:
                 mods.append("SHIFT")
-            kname = (Gdk.keyval_name(keyval) or "").upper()
+
+            # Resolve base unshifted keyval from hardware keycode
+            base_kv = keyval
+            disp = Gdk.Display.get_default()
+            if disp:
+                ok, unshifted, _, _, _ = disp.translate_key(keycode, Gdk.ModifierType(0), 0)
+                if ok and unshifted:
+                    base_kv = unshifted
+            kname = (Gdk.keyval_name(base_kv) or "").upper()
             if kname:
                 combo = " + ".join(mods + [kname]) if mods else kname
-                ent.set_text(combo)
-                return True
-            return False
+                state_holder["combo"] = combo
+                rec_lbl.set_text(combo)
+            return True
 
         kc = Gtk.EventControllerKey()
+        kc.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         kc.connect("key-pressed", _on_key)
         sw.add_controller(kc)
 
         save_b.connect("clicked", _commit)
         cancel_b.connect("clicked", lambda *_: sw.destroy())
         row.append(save_b); row.append(cancel_b)
-        box.append(ent); box.append(row)
+        box.append(rec_lbl); box.append(row)
         sw.set_child(box)
         sw.present()
-        ent.grab_focus()
 
     def check_for_updates(self, btn):
         if getattr(btn, "_upd_repo", None):
