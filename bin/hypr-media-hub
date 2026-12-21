@@ -612,10 +612,6 @@ class Hub(Adw.Application):
         if self.cfg.get("hide_capture", True):
             for idx, ns in enumerate(("media-hub-overlay", "media-hub-settings", "stats-hud-overlay")):
                 lines.append(f"layerrule {{{nl}  name = hmh-noshare-{idx}{nl}  match:namespace = ^{ns}${nl}  no_screen_share = true{nl}}}{nl}")
-
-        if self.cfg.get("hide_capture", True):
-            for idx, ns in enumerate(("media-hub-overlay", "media-hub-settings", "stats-hud-overlay")):
-                lines.append(f"layerrule {{{nl}  name = hmh-noshare-{idx}{nl}  match:namespace = ^{ns}${nl}  no_screen_share = true{nl}}}{nl}")
         open(HYPR_INC, "w").writelines(lines)
         main_hypr = os.path.expanduser("~/.config/hypr/hyprland.conf")
         if os.path.exists(main_hypr):
@@ -631,7 +627,9 @@ class Hub(Adw.Application):
                 l for l in open(lua_p).readlines()
                 if "no_screen_share" not in l
             ]
-
+            if self.cfg.get("hide_capture", True):
+                for ns in ("media-hub-overlay", "media-hub-settings", "stats-hud-overlay"):
+                    l_lines.append(f"hl.layer_rule({{ match = {{ namespace = {q}^{ns}${q} }}, no_screen_share = true }})" + nl)
             open(lua_p, "w").writelines(l_lines)
 
         if shutil.which("hyprctl"):
