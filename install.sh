@@ -113,7 +113,5 @@ source = ~/.config/hypr/hypr-media-hub.conf
     fi
 fi
 
-if [ -f ~/.config/caelestia/hypr-user.lua ] && ! grep -q hypr-media-hub.conf ~/.config/caelestia/hypr-user.lua; then
-    echo "hl.raw('source = ~/.config/hypr/hypr-media-hub.conf')" >> ~/.config/caelestia/hypr-user.lua
 fi
 echo "Done!"
