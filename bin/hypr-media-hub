@@ -375,17 +375,22 @@ class Hub(Adw.Application):
         return mt
 
     def _apply_startup_rgb(self):
+        on = bool(self.cfg.get("rgb_on", True))
+        if hasattr(self, "rgb_btn") and self.rgb_btn:
+            if on:
+                self.rgb_btn.add_css_class("chip-on")
+            else:
+                self.rgb_btn.remove_css_class("chip-on")
         if not shutil.which("openrgb"):
             return
         def _bg():
             try:
-                on = bool(self.cfg.get("rgb_on", True))
                 col = str(self.cfg.get("rgb_color", "cba6f7")).lstrip("#")
                 if on:
                     subprocess.run(["openrgb", "--noautoconnect", "--mode", "direct", "--color", col], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
                 else:
-                    subprocess.run(["openrgb", "--noautoconnect", "--mode", "off"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
                     subprocess.run(["openrgb", "--noautoconnect", "--color", "000000"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                    subprocess.run(["openrgb", "--noautoconnect", "--mode", "off"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
             except Exception:
                 pass
         threading.Thread(target=_bg, daemon=True).start()
@@ -1480,7 +1485,7 @@ class Hub(Adw.Application):
         self.set_btn.connect("clicked", lambda *_: self.toggle_settings())
         dock.append(self.set_btn)
 
-        self.apply_vis(); self.tick_rec(); self.refresh_rgb_async(); self.apply_capture_rules(); self._sync_gnome_shortcuts()
+        self.apply_vis(); self.tick_rec(); self._apply_startup_rgb(); self.apply_capture_rules(); self._sync_gnome_shortcuts()
         if self.cfg.get("x", -1) < 0 or self.cfg.get("sx", -1) < 0:
             GLib.idle_add(lambda: (self.reset_pos(), False)[1])
         if self.cfg["stats_on"]:
