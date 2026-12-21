@@ -791,10 +791,18 @@ class Hub(Adw.Application):
     def reset_pos(self):
         self.cfg.update({"x": 340.0, "y": 14.0, "sx": 540.0, "sy": 74.0, "hx": 20.0, "hy": 20.0})
         self.save_cfg()
-        for win, kx, ky in [(self.win, "x", "y"), (self.set_win, "sx", "sy"), (self.stats_win, "hx", "hy"), (self.party_win, "px", "py")]:
+        for win, kx, ky in [
+            (getattr(self, "win", None), "x", "y"),
+            (getattr(self, "set_win", None), "sx", "sy"),
+            (getattr(self, "stats_win", None), "hx", "hy"),
+        ]:
             if win:
-                LS.set_margin(win, LS.Edge.LEFT, int(self.cfg[kx]))
-                LS.set_margin(win, LS.Edge.TOP, int(self.cfg[ky]))
+                LS.set_margin(win, LS.Edge.LEFT, int(round(self.cfg[kx])))
+                LS.set_margin(win, LS.Edge.TOP, int(round(self.cfg[ky])))
+                if win.get_visible():
+                    win.set_visible(False)
+                    win.set_visible(True)
+                    win.present()
 
     def toggle_settings(self):
         if not self.set_win:
