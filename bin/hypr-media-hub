@@ -398,9 +398,7 @@ class Hub(Adw.Application):
                 col = self._scaled_rgb_hex()
                 bri = str(int(self.cfg.get("rgb_brightness", 100)))
                 if on:
-                    r = subprocess.run(["openrgb", "--noautoconnect", "--mode", "static", "--brightness", bri, "--color", col], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
-                    if r.returncode != 0:
-                        subprocess.run(["openrgb", "--noautoconnect", "--mode", "static", "--brightness", bri, "--color", col], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                    subprocess.run(["openrgb", "--noautoconnect", "--mode", "static", "--brightness", bri, "--color", col], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
                 else:
                     subprocess.run(["openrgb", "--noautoconnect", "--color", "000000"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
                     subprocess.run(["openrgb", "--noautoconnect", "--mode", "off"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
