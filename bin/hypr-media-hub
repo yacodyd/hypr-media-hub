@@ -398,8 +398,7 @@ class Hub(Adw.Application):
         def _to_hypr_parts(b_str):
             pts = [x.strip() for x in b_str.split("+") if x.strip()]
             k = pts[-1] if pts else ""
-            if len(k) == 1 and k.isalpha():
-                k = k.lower()
+            pass
             m = " ".join(pts[:-1])
             return m, k
 
@@ -488,7 +487,8 @@ class Hub(Adw.Application):
             pass
 
         def _restore_submap():
-            subprocess.run(["hyprctl", "reload"], stderr=subprocess.DEVNULL)
+            for k_kind, c_key, d_v in [("bar","shortcut","SUPER + G"),("clip","clip_shortcut","SUPER + ALT + G"),("rec","rec_shortcut","SUPER + ALT + R")]:
+                self.apply_shortcut(k_kind, self.cfg.get(c_key, d_v))
 
         sw = self.make_overlay("Record Shortcut", "media-hub-shortcut", self.cfg["sx"] + 20, self.cfg["sy"] + 60)
         LS.set_keyboard_mode(sw, LS.KeyboardMode.EXCLUSIVE)
@@ -892,6 +892,8 @@ class Hub(Adw.Application):
         dock.append(self.set_btn)
 
         self.apply_vis(); self.tick_rec(); self.sync_rgb(); self.apply_capture_rules()
+        for k_kind, c_key, d_v in [("bar","shortcut","SUPER + G"),("clip","clip_shortcut","SUPER + ALT + G"),("rec","rec_shortcut","SUPER + ALT + R")]:
+            self.apply_shortcut(k_kind, self.cfg.get(c_key, d_v))
         if self.cfg["stats_on"]:
             self.tick_stats(); self.stats_win.set_visible(True); self.stats_win.present()
 
