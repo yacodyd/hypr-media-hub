@@ -5,7 +5,7 @@ It runs natively on Wayland (`gtk4` + `gtk4-layer-shell`), sits around ~35 MB of
 ### What it does
 - **Instant Replay & Recording:** Uses `gpu-screen-recorder` with a RAM replay buffer (30s, 60s, or 120s) so it doesnt chew through your SSD, plus quick full-screen recording and mic toggle.
 - **Draggable Stats HUD:** Shows live FPS (reads silent MangoHud logs), CPU %, RAM, GPU %, and temps. You can drag it wherever you want or turn on click-through mode so it never gets in the way of your mouse.
-- **Hardware RGB Toggle (OpenRGB):** Lets you turn your motherboard, RAM, and fan RGB on or off straight from the bar with one click—no need to keep the OpenRGB GUI open in the background.
+- **Hardware RGB Toggle (OpenRGB):** Lets you turn your motherboard, RAM, and fan RGB on or off straight from the bar with one click, no need to keep the OpenRGB GUI open in the background.
 - **Quick Media Controls:** Open your clips/recordings folder or play your last clip right away in `mpv`.
 - **Customizable:** Change accent colors, switch between pill or card styles, tweak opacity, rebind your shortcuts straight from the settings menu, and drag every window where you want it.
 
