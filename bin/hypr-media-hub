@@ -13,7 +13,7 @@ for _lib in ("libgtk4-layer-shell.so", "libgtk4-layer-shell.so.0", ctypes.util.f
 import cairo, gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Gtk, Adw, Gdk, GLib, Gio
+from gi.repository import Gtk, Adw, Gdk, GLib, Gio, Pango
 if _has_ls:
     try:
         gi.require_version("Gtk4LayerShell", "1.0")
@@ -43,6 +43,25 @@ ACCENTS = {
 IS_HYPR = bool(os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"))
 IS_SWAY = bool(os.environ.get("SWAYSOCK"))
 IS_GNOME = "GNOME" in os.environ.get("XDG_CURRENT_DESKTOP", "").upper() or "gnome" in os.environ.get("DESKTOP_SESSION", "").lower() or bool(os.environ.get("GNOME_SETUP_DISPLAY"))
+def _detect_vm():
+    if shutil.which("systemd-detect-virt"):
+        try:
+            r = subprocess.run(["systemd-detect-virt", "--vm"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=1.0)
+            if r.returncode == 0 and r.stdout.strip() not in ("", "none"):
+                return True
+        except Exception:
+            pass
+    for dmi in ("/sys/class/dmi/id/product_name", "/sys/class/dmi/id/sys_vendor", "/sys/class/dmi/id/board_vendor"):
+        try:
+            if os.path.exists(dmi):
+                val = open(dmi, "r", errors="ignore").read().lower()
+                if any(k in val for k in ("qemu", "kvm", "vmware", "virtualbox", "vbox", "xen", "hyper-v", "bochs", "bhyve")):
+                    return True
+        except Exception:
+            pass
+    return False
+
+IS_VM = _detect_vm()
 USE_LS = bool(LS and LS.is_supported())
 HYPR_INC = os.path.expanduser("~/.config/hypr/hypr-media-hub.conf")
 
@@ -1077,9 +1096,14 @@ class Hub(Adw.Application):
         self.attach_drag(hdr, w, "sx", "sy")
         card.append(hdr)
 
-        if IS_GNOME:
-            warn_lbl = Gtk.Label(wrap=True, xalign=0.0, halign=Gtk.Align.FILL)
-            warn_lbl.set_markup("<span foreground='#fab387' weight='bold'>HMH might not work as intended on GNOME. Please switch to a wlroots compositor like Hyprland or Sway.</span>")
+        warn_txt = None
+        if IS_VM:
+            warn_txt = "You are using a virtual machine, things may not work as intended."
+        elif IS_GNOME:
+            warn_txt = "HMH might not work as intended on GNOME. Please switch to a wlroots compositor like Hyprland or Sway."
+        if warn_txt:
+            warn_lbl = Gtk.Label(wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, max_width_chars=36, xalign=0.0, halign=Gtk.Align.START)
+            warn_lbl.set_markup(f"<span foreground='#fab387' weight='bold'>{warn_txt}</span>")
             warn_lbl.set_margin_top(2)
             warn_lbl.set_margin_bottom(4)
             card.append(warn_lbl)
