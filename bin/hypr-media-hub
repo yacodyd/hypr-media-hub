@@ -377,9 +377,7 @@ class Hub(Adw.Application):
         if self.cfg.get("hide_capture", True):
             lines.append("layerrule = no_screen_share on, match:namespace ^(media-huboverlay|media-hubsettings|media-hub-overlay|media-hub-settings)$")
 
-        content = "
-".join(lines) + "
-"
+        content = chr(10).join(lines) + chr(10)
         prev = open(HYPR_INC).read() if os.path.exists(HYPR_INC) else ""
         if content != prev:
             open(HYPR_INC, "w").write(content)
