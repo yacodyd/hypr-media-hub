@@ -462,35 +462,19 @@ class Hub(Adw.Application):
         cached_binds = []
         try:
             cached_binds = json.loads(subprocess.check_output(["hyprctl", "-j", "binds"], text=True, stderr=subprocess.DEVNULL))
-            batch = []
-            for b in cached_binds:
-                if b.get("submap", "") != "":
-                    continue
-                mm = int(b.get("modmask", 0))
-                k = str(b.get("key", ""))
-                kc_num = int(b.get("keycode", 0))
-                m_parts = []
-                if mm & 64: m_parts.append("SUPER")
-                if mm & 4: m_parts.append("CTRL")
-                if mm & 8: m_parts.append("ALT")
-                if mm & 1: m_parts.append("SHIFT")
-                m_str = " ".join(m_parts)
-                if k:
-                    batch.append(f"keyword unbind {m_str}, {k}")
-                    batch.append(f"keyword unbind {m_str}, {k.lower()}")
-                if kc_num > 0:
-                    batch.append(f"keyword unbind {m_str}, code:{kc_num}")
-            if batch:
-                for i in range(0, len(batch), 40):
-                    subprocess.run(["hyprctl", "--batch", " ; ".join(batch[i:i+40])], stderr=subprocess.DEVNULL)
         except Exception:
             pass
 
-        def _restore_submap():
-            for k_kind, c_key, d_v in [("bar","shortcut","SUPER + G"),("clip","clip_shortcut","SUPER + ALT + G"),("rec","rec_shortcut","SUPER + ALT + R")]:
-                self.apply_shortcut(k_kind, self.cfg.get(c_key, d_v))
+        def _enter_capture():
+            subprocess.run(["hyprctl", "dispatch", "submap", "mediahub_capture"], stderr=subprocess.DEVNULL)
+
+        def _exit_capture():
+            subprocess.run(["hyprctl", "dispatch", "submap", "reset"], stderr=subprocess.DEVNULL)
+
+        _enter_capture()
 
         sw = self.make_overlay("Record Shortcut", "media-hub-shortcut", self.cfg["sx"] + 20, self.cfg["sy"] + 60)
+        sw.connect("destroy", lambda *_: _exit_capture())
         LS.set_keyboard_mode(sw, LS.KeyboardMode.EXCLUSIVE)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["panel"])
         box.set_size_request(340, -1)
@@ -506,7 +490,7 @@ class Hub(Adw.Application):
         cancel_b = Gtk.Button(label="Cancel", css_classes=["chip"], hexpand=True)
 
         def _close_picker():
-            _restore_submap()
+            _exit_capture()
             sw.destroy()
 
         def _commit(*_):
