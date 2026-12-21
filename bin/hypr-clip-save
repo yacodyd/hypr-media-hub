@@ -1,44 +1,51 @@
 #!/usr/bin/env python3
-import os, glob, json, signal, subprocess
+import os, signal, subprocess, time
 
-SETTINGS_FILE = os.path.expanduser("~/.cache/media_hub_settings.json")
+lock_f = "/tmp/hypr-clip-save.lock"
+now = time.time()
+try:
+    if os.path.exists(lock_f) and (now - float(open(lock_f).read().strip() or 0)) < 1.5:
+        raise SystemExit(0)
+    open(lock_f, "w").write(str(now))
+except SystemExit:
+    raise
+except Exception:
+    pass
 
-def load_cfg():
-    if os.path.exists(SETTINGS_FILE):
-        try:
-            return json.load(open(SETTINGS_FILE))
-        except Exception:
-            pass
-    return {}
-
-def start_buffer():
-    cfg = load_cfg()
-    dur = str(cfg.get("clip_duration", 60))
-    res = cfg.get("clip_res", "1280x720")
-    fps = str(cfg.get("clip_fps", 30))
-    mic = cfg.get("clip_mic", False)
-    audio = "default_output|default_input" if mic else "default_output"
-    out_dir = os.path.expanduser("~/Videos/Clips")
-    os.makedirs(out_dir, exist_ok=True)
-    subprocess.Popen([
-        "gpu-screen-recorder", "-w", "screen", "-s", res, "-f", fps, "-r", dur,
-        "-replay-storage", "ram", "-a", audio, "-c", "mp4", "-o", out_dir
-    ])
-
-replay_pids = []
-for pid_dir in glob.glob("/proc/[0-9]*"):
+clips_dir = os.path.expanduser("~/Videos/Clips")
+os.makedirs(clips_dir, exist_ok=True)
+cfg_f = os.path.expanduser("~/.cache/media_hub_v2.json")
+cfg = {}
+if os.path.exists(cfg_f):
     try:
-        raw = open(os.path.join(pid_dir, "cmdline"), "rb").read()
-        args = [a.decode(errors="ignore") for a in raw.split(bytes([0])) if a]
-        if args and os.path.basename(args[0]) == "gpu-screen-recorder" and "-r" in args:
-            replay_pids.append(int(os.path.basename(pid_dir)))
+        import json
+        cfg = json.loads(open(cfg_f).read())
     except Exception:
         pass
 
-if replay_pids:
-    for pid in replay_pids:
-        os.kill(pid, signal.SIGUSR1)
-    subprocess.Popen(["notify-send", "-a", "Clip", "-i", "camera-video", "Clip Saved", "Saved replay clip to ~/Videos/Clips"])
+pids = []
+for pid in os.listdir("/proc"):
+    if pid.isdigit():
+        try:
+            args = open(f"/proc/{pid}/cmdline", "rb").read().decode(errors="ignore").split(chr(0))
+            if args and "gpu-screen-recorder" in args[0] and "-r" in args:
+                pids.append(int(pid))
+        except Exception:
+            pass
+
+if pids:
+    for p in pids:
+        try:
+            os.kill(p, signal.SIGUSR1)
+        except Exception:
+            pass
+    subprocess.Popen(["notify-send", "Media Hub", "Replay clip saved to ~/Videos/Clips"])
 else:
-    start_buffer()
-    subprocess.Popen(["notify-send", "-a", "Clip", "-i", "camera-video", "Replay Buffer Started", "Buffer is now active — press Super+Alt+G again to clip"])
+    dur = str(cfg.get("dur", 60))
+    res = str(cfg.get("res", "1920x1080"))
+    fps = str(cfg.get("fps", 60))
+    audio = "default_output|default_input" if cfg.get("mic", False) else "default_output"
+    subprocess.Popen([
+        "gpu-screen-recorder", "-w", "screen", "-s", res, "-f", fps,
+        "-a", audio, "-c", "mp4", "-r", dur, "-o", clips_dir
+    ])

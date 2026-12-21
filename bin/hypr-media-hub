@@ -401,7 +401,7 @@ class Hub(Adw.Application):
         return "screen"
 
     def write_hypr_conf(self, reload_hypr=False):
-        if not IS_HYPR:
+        if not IS_HYPR or os.path.exists(f"{HOME}/.config/caelestia/hypr-user.lua"):
             return
         os.makedirs(os.path.dirname(HYPR_INC), exist_ok=True)
         def _fmt(b_str):
