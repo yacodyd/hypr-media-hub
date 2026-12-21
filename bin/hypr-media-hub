@@ -419,31 +419,68 @@ class Hub(Adw.Application):
 
         subprocess.Popen(["hyprctl", "reload"])
 
+    def check_bind_conflict(self, combo):
+        parts = [p.strip().upper() for p in combo.split("+")]
+        key = parts[-1]
+        mods = set(parts[:-1])
+        mask = 0
+        if "SHIFT" in mods: mask |= 1
+        if "CONTROL" in mods or "CTRL" in mods: mask |= 4
+        if "ALT" in mods: mask |= 8
+        if "SUPER" in mods: mask |= 64
+        try:
+            out = subprocess.check_output(["hyprctl", "-j", "binds"], text=True, stderr=subprocess.DEVNULL)
+            for b in json.loads(out):
+                if int(b.get("modmask", 0)) == mask and str(b.get("key", "")).upper() == key:
+                    disp = b.get("dispatcher", "")
+                    arg = b.get("arg", "")
+                    if any(x in arg for x in ("hypr-media-hub", "hypr-clip-save", "hypr-rec-toggle")):
+                        continue
+                    target = f"{disp} {arg}".strip()
+                    return f"⚠ Already used by: {target[:34]}"
+        except Exception:
+            pass
+        return ""
+
     def open_shortcut_picker(self, kind="bar"):
         cfg_key = {"bar": "shortcut", "clip": "clip_shortcut", "rec": "rec_shortcut"}[kind]
         default_val = {"bar": "SUPER + G", "clip": "SUPER + ALT + G", "rec": "SUPER + ALT + R"}[kind]
+
+        # Enter an empty submap so Hyprland passes SUPER + <key> combos directly to GTK4
+        subprocess.run(["hyprctl", "keyword", "submap", "hmh_rec"], stderr=subprocess.DEVNULL)
+        subprocess.run(["hyprctl", "dispatch", "submap", "hmh_rec"], stderr=subprocess.DEVNULL)
+
+        def _restore_submap():
+            subprocess.run(["hyprctl", "dispatch", "submap", "reset"], stderr=subprocess.DEVNULL)
+
         sw = self.make_overlay("Record Shortcut", "media-hub-shortcut", self.cfg["sx"] + 20, self.cfg["sy"] + 60)
         LS.set_keyboard_mode(sw, LS.KeyboardMode.EXCLUSIVE)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["panel"])
-        box.set_size_request(330, -1)
+        box.set_size_request(340, -1)
 
         box.append(Gtk.Label(label="Press your key combination now...", css_classes=["sec"]))
         rec_btn = Gtk.Button(label=self.cfg.get(cfg_key, default_val), css_classes=["chip", "chip-on"], can_focus=True)
+        warn_lbl = Gtk.Label(label="", css_classes=["sec"], halign=Gtk.Align.CENTER)
+        warn_lbl.set_visible(False)
         state_holder = {"combo": self.cfg.get(cfg_key, default_val), "super_down": False}
 
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         save_b = Gtk.Button(label="Save Bind", css_classes=["chip", "chip-on"], hexpand=True)
         cancel_b = Gtk.Button(label="Cancel", css_classes=["chip"], hexpand=True)
 
+        def _close_picker():
+            _restore_submap()
+            sw.destroy()
+
         def _commit(*_):
             val = state_holder["combo"].strip().upper()
+            _close_picker()
             if val:
                 self.apply_shortcut(kind, val)
-            sw.destroy()
 
         def _on_key(_, keyval, keycode, state):
             if keyval == Gdk.KEY_Escape:
-                sw.destroy()
+                _close_picker()
                 return True
             if keyval in (Gdk.KEY_Super_L, Gdk.KEY_Super_R, Gdk.KEY_Meta_L, Gdk.KEY_Meta_R):
                 state_holder["super_down"] = True
@@ -477,6 +514,12 @@ class Hub(Adw.Application):
                 combo = " + ".join(mods + [kname]) if mods else kname
                 state_holder["combo"] = combo
                 rec_btn.set_label(combo)
+                conflict = self.check_bind_conflict(combo)
+                if conflict:
+                    warn_lbl.set_markup(f"<span foreground='#fab387' weight='bold'>{conflict}</span>")
+                    warn_lbl.set_visible(True)
+                else:
+                    warn_lbl.set_visible(False)
             return True
 
         def _on_release(_, keyval, keycode, state):
@@ -491,9 +534,9 @@ class Hub(Adw.Application):
         rec_btn.add_controller(kc)
 
         save_b.connect("clicked", _commit)
-        cancel_b.connect("clicked", lambda *_: sw.destroy())
+        cancel_b.connect("clicked", lambda *_: _close_picker())
         row.append(save_b); row.append(cancel_b)
-        box.append(rec_btn); box.append(row)
+        box.append(rec_btn); box.append(warn_lbl); box.append(row)
         sw.set_child(box)
         sw.present()
         rec_btn.grab_focus()
