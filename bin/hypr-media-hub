@@ -1569,6 +1569,8 @@ class Hub(Adw.Application):
                 try: os.kill(p, signal.SIGINT)
                 except ProcessLookupError: pass
             notify("Recording saved to ~/Videos/Recordings")
+            if self.cfg.get("hide_capture", True) and getattr(self, "win", None):
+                self.win.set_visible(True)
             GLib.timeout_add(300, lambda: (self.tick_rec(), False)[1])
             return
 
@@ -1581,6 +1583,9 @@ class Hub(Adw.Application):
                     if self.cfg.get("hide_capture", True):
                         if getattr(self, "win", None): self.win.set_visible(False)
                         if getattr(self, "set_win", None): self.set_visible(False)
+                    if self.cfg.get("hide_capture", True):
+                        if getattr(self, "win", None): self.win.set_visible(False)
+                        if getattr(self, "set_win", None): self.set_win.set_visible(False)
                     notify(f"Recording started ({info})")
                 else:
                     notify(f"Record failed: {info}")
