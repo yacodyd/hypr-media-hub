@@ -32,6 +32,25 @@ def notify(msg):
     if shutil.which("notify-send"):
         subprocess.Popen(["notify-send", "Hypr Media Hub", msg])
 
+def monitor_geometry():
+    disp = Gdk.Display.get_default()
+    if disp:
+        mons = disp.get_monitors()
+        if mons and mons.get_n_items() > 0:
+            m = mons.get_item(0)
+            g = m.get_geometry()
+            if g.width > 0 and g.height > 0:
+                return int(g.width), int(g.height)
+    if IS_HYPR and shutil.which("hyprctl"):
+        try:
+            jm = json.loads(subprocess.check_output(["hyprctl", "-j", "monitors"], text=True, stderr=subprocess.DEVNULL))
+            if jm:
+                sc = float(jm[0].get("scale", 1.0) or 1.0)
+                return int(jm[0]["width"] / sc), int(jm[0]["height"] / sc)
+        except Exception:
+            pass
+    return 1920, 1080
+
 class Hub(Adw.Application):
     def __init__(self, hidden=False):
         super().__init__(application_id="local.yacodyd.MediaHub")
@@ -288,26 +307,40 @@ class Hub(Adw.Application):
         import threading
         threading.Thread(target=_bg_toggle, args=(turn_on, hx), daemon=True).start()
 
+    def clamp_xy(self, x, y, est_w=380, est_h=60):
+        sw, sh = monitor_geometry()
+        if x < 0:
+            x = max(12.0, (sw - est_w) / 2.0)
+        x = max(8.0, min(float(x), max(8.0, float(sw - est_w - 8))))
+        y = max(8.0, min(float(y), max(8.0, float(sh - est_h - 8))))
+        return x, y
+
     def make_overlay(self, title, ns, x, y):
-        w = Gtk.Window(application=self, title=title, resizable=False)
-        w.set_hide_on_close(True)
+        w = Gtk.Window(application=self, title=title)
         LS.init_for_window(w)
-        LS.set_namespace(w, ns)
         LS.set_layer(w, LS.Layer.OVERLAY)
-        LS.set_anchor(w, LS.Edge.TOP, True)
+        LS.set_namespace(w, ns)
         LS.set_anchor(w, LS.Edge.LEFT, True)
-        LS.set_margin(w, LS.Edge.LEFT, int(round(x)))
-        LS.set_margin(w, LS.Edge.TOP, int(round(y)))
+        LS.set_anchor(w, LS.Edge.TOP, True)
+        est_w = 380 if "settings" in ns else (260 if "stats" in ns else 640)
+        est_h = 400 if "settings" in ns else 56
+        cx, cy = self.clamp_xy(x, y, est_w, est_h)
+        LS.set_margin(w, LS.Edge.LEFT, int(round(cx)))
+        LS.set_margin(w, LS.Edge.TOP, int(round(cy)))
         LS.set_keyboard_mode(w, LS.KeyboardMode.NONE)
         return w
 
     def attach_drag(self, widget, win, kx, ky):
         g = Gtk.GestureDrag()
+        st = [0.0, 0.0]
+        g.connect("drag-begin", lambda *_: st.__setitem__(0, self.cfg[kx]) or st.__setitem__(1, self.cfg[ky]))
         def _upd(_, dx, dy):
-            self.cfg[kx] = max(0.0, min(1750.0, self.cfg[kx] + dx))
-            self.cfg[ky] = max(0.0, min(1020.0, self.cfg[ky] + dy))
-            LS.set_margin(win, LS.Edge.LEFT, int(round(self.cfg[kx])))
-            LS.set_margin(win, LS.Edge.TOP, int(round(self.cfg[ky])))
+            ww = win.get_width() or 320
+            wh = win.get_height() or 56
+            nx, ny = self.clamp_xy(st[0] + dx, st[1] + dy, ww, wh)
+            self.cfg[kx], self.cfg[ky] = nx, ny
+            LS.set_margin(win, LS.Edge.LEFT, int(round(nx)))
+            LS.set_margin(win, LS.Edge.TOP, int(round(ny)))
         g.connect("drag-update", _upd)
         g.connect("drag-end", lambda *_: self.save_cfg())
         widget.add_controller(g)
@@ -718,7 +751,8 @@ class Hub(Adw.Application):
         w = self.make_overlay("Hub Settings", "media-hub-settings", self.cfg["sx"], self.cfg["sy"])
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["panel"])
         card.set_margin_top(6); card.set_margin_bottom(12); card.set_margin_start(12); card.set_margin_end(12)
-        card.set_size_request(380, -1)
+        _sw, _sh = monitor_geometry()
+        card.set_size_request(min(380, max(280, _sw - 24)), -1)
 
         # Pinned header (always draggable & closable even when body scrolls)
         hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
@@ -888,7 +922,7 @@ class Hub(Adw.Application):
         tr.append(ub); tr.append(rb); tr.append(unb)
         body.append(tr)
 
-        scr = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vscrollbar_policy=Gtk.PolicyType.AUTOMATIC, propagate_natural_height=True, max_content_height=340)
+        scr = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vscrollbar_policy=Gtk.PolicyType.AUTOMATIC, propagate_natural_height=True, max_content_height=min(360, max(220, int(_sh * 0.50))))
         scr.set_child(body)
         card.append(scr)
 
@@ -930,7 +964,17 @@ class Hub(Adw.Application):
         return True
 
     def reset_pos(self):
-        self.cfg.update({"x": 340.0, "y": 14.0, "sx": 540.0, "sy": 74.0, "hx": 20.0, "hy": 20.0})
+        sw, sh = monitor_geometry()
+        bar_w = (self.win.get_width() if getattr(self, "win", None) else 0) or 640
+        set_w = min(380, max(280, sw - 24))
+        self.cfg.update({
+            "x": max(12.0, round((sw - bar_w) / 2.0)),
+            "y": 14.0,
+            "sx": max(12.0, round((sw - set_w) / 2.0)),
+            "sy": 74.0,
+            "hx": 20.0,
+            "hy": 20.0,
+        })
         self.save_cfg()
         for win, kx, ky in [
             (getattr(self, "win", None), "x", "y"),
@@ -1026,6 +1070,8 @@ class Hub(Adw.Application):
         dock.append(self.set_btn)
 
         self.apply_vis(); self.tick_rec(); self.refresh_rgb_async(); self.apply_capture_rules()
+        if self.cfg.get("x", -1) < 0 or self.cfg.get("sx", -1) < 0:
+            GLib.idle_add(lambda: (self.reset_pos(), False)[1])
         if self.cfg["stats_on"]:
             self.tick_stats(); self.stats_win.set_visible(True); self.stats_win.present()
 
