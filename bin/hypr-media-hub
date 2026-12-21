@@ -568,17 +568,18 @@ class Hub(Adw.Application):
         ext_dir = os.path.expanduser(f"~/.local/share/gnome-shell/extensions/{ext_uuid}")
         meta_p = os.path.join(ext_dir, "metadata.json")
         js_p = os.path.join(ext_dir, "extension.js")
-        if not os.path.exists(js_p):
-            os.makedirs(ext_dir, exist_ok=True)
-            open(meta_p, "w").write(json.dumps({
-                "uuid": ext_uuid,
-                "name": "Hypr Media Hub Always-On-Top",
-                "description": "Keeps Hypr Media Hub overlays above other windows on GNOME",
-                "shell-version": ["45", "46", "47", "48", "49", "50"]
-            }, indent=2))
-            open(js_p, "w").write("import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';\n\nexport default class HyprMediaHubOnTop extends Extension {\n    enable() {\n        this._id = global.display.connect('window-created', (_d, win) => {\n            const check = () => {\n                const t = win.get_title() || '';\n                if (t === 'Media Hub' || t === 'Hub Settings' || t === 'Stats HUD') {\n                    win.make_above();\n                    win.stick();\n                }\n            };\n            check();\n            win.connect('notify::title', check);\n        });\n    }\n    disable() {\n        if (this._id) {\n            global.display.disconnect(this._id);\n            this._id = null;\n        }\n    }\n}\n")
-            if shutil.which("gnome-extensions"):
-                subprocess.run(["gnome-extensions", "enable", ext_uuid], stderr=subprocess.DEVNULL)
+        os.makedirs(ext_dir, exist_ok=True)
+        open(meta_p, "w").write(json.dumps({
+            "uuid": ext_uuid,
+            "name": "Hypr Media Hub Always-On-Top",
+            "description": "Keeps Hypr Media Hub overlays above other windows on GNOME",
+            "shell-version": ["45", "46", "47", "48", "49", "50", "51", "52"]
+        }, indent=2))
+        open(js_p, "w").write("import GLib from 'gi://GLib';\nimport {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';\n\nexport default class HyprMediaHubOnTop extends Extension {\n    enable() {\n        this._id = global.display.connect('window-created', (_d, win) => {\n            const promote = () => {\n                const t = win.get_title() || '';\n                if (t === 'Media Hub' || t === 'Hub Settings' || t === 'Stats HUD') {\n                    GLib.timeout_add(GLib.PRIORITY_DEFAULT, 120, () => {\n                        try { win.make_above(); win.stick(); } catch (e) {}\n                        return GLib.SOURCE_REMOVE;\n                    });\n                }\n            };\n            promote();\n            win.connect('notify::title', promote);\n        });\n    }\n    disable() {\n        if (this._id) {\n            global.display.disconnect(this._id);\n            this._id = null;\n        }\n    }\n}\n")
+        if shutil.which("gsettings"):
+            subprocess.run(["gsettings", "set", "org.gnome.shell", "disable-extension-version-validation", "true"], stderr=subprocess.DEVNULL)
+        if shutil.which("gnome-extensions"):
+            subprocess.run(["gnome-extensions", "enable", ext_uuid], stderr=subprocess.DEVNULL)
 
     def _sync_gnome_shortcuts(self):
         if not (IS_GNOME and shutil.which("gsettings")):
