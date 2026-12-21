@@ -448,10 +448,7 @@ class Hub(Adw.Application):
 
         # Enter an empty submap so Hyprland passes SUPER + <key> combos directly to GTK4
         with open("/tmp/hmh_rec.conf", "w") as f:
-            f.write("submap = hmh_rec
-bind = , F24, submap, reset
-submap = reset
-")
+            f.write(chr(10).join(["submap = hmh_rec", "bind = , F24, submap, reset", "submap = reset", ""]))
         subprocess.run(["hyprctl", "keyword", "source", "/tmp/hmh_rec.conf"], stderr=subprocess.DEVNULL)
         subprocess.run(["hyprctl", "dispatch", "submap", "hmh_rec"], stderr=subprocess.DEVNULL)
 
