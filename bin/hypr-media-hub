@@ -53,7 +53,7 @@ class Hub(Adw.Application):
     def load_cfg(self):
         d = {
             "x": 340.0, "y": 14.0, "sx": 540.0, "sy": 74.0,
-            "hx": 20.0, "hy": 20.0, "stats_on": False, "party_on": False, "clickthrough": False, "auto_stats_game": False, "hide_capture": True, "dnd": False, "party_app": "", "party_contacts": [], "in_vc": False,
+            "hx": 20.0, "hy": 20.0, "stats_on": False, "party_on": False, "clickthrough": False, "auto_stats_game": False, "hide_capture": True, "rgb_on": True, "dnd": False, "party_app": "", "party_contacts": [], "in_vc": False,
             "bar_in_rec": False,
             "stats_in_rec": True,
             "accent": "Lavender", "opacity": 0.92, "pill": True, "shortcut": "SUPER + G", "clip_shortcut": "SUPER + ALT + G", "rec_shortcut": "SUPER + ALT + R",
@@ -208,24 +208,28 @@ class Hub(Adw.Application):
         return True
 
     def rgb_is_on(self):
-        return getattr(self, "_rgb_cached_on", True)
+        return bool(self.cfg.get("rgb_on", True))
 
     def refresh_rgb_async(self):
         if not shutil.which("openrgb") or getattr(self, "_rgb_checking", False):
             return
         self._rgb_checking = True
         def _bg():
-            res = getattr(self, "_rgb_cached_on", True)
+            res = self.rgb_is_on()
             try:
-                out = subprocess.check_output(["openrgb", "--list-devices"], text=True, stderr=subprocess.DEVNULL, timeout=2.0)
-                if "Mode: Direct" in out and "000000" in out:
-                    res = False
-                elif out.strip():
-                    res = True
+                out = subprocess.check_output(["openrgb", "--list-devices"], text=True, stderr=subprocess.DEVNULL, timeout=2.5)
+                if out.strip():
+                    lines = [l.strip() for l in out.splitlines()]
+                    modes = [l for l in lines if l.startswith("Mode:")]
+                    colors = [l for l in lines if l.startswith("Colors:")]
+                    if colors and all(set(c.replace("Colors:", "").replace(",", "").replace("0", "").strip()) == set() for c in colors):
+                        res = False
+                    elif modes and all(("Static" in m or "Direct" in m or "Off" in m) for m in modes) and any("000000" in c for c in colors):
+                        res = False
             except Exception:
                 pass
             def _apply():
-                self._rgb_cached_on = res
+                self.cfg["rgb_on"] = res
                 self._rgb_checking = False
                 self.sync_rgb()
                 return False
@@ -244,26 +248,70 @@ class Hub(Adw.Application):
         if not shutil.which("openrgb"):
             notify("OpenRGB is not installed")
             return
-        self._rgb_cached_on = not self.rgb_is_on()
+        turn_on = not self.rgb_is_on()
+        self.cfg["rgb_on"] = turn_on
+        self.save_cfg()
         self.sync_rgb()
+
         orb_dir = f"{HOME}/.config/OpenRGB"
         os.makedirs(orb_dir, exist_ok=True)
-        on_p, off_p = f"{orb_dir}/on.orp", f"{orb_dir}/off.orp"
-        def _bg_toggle(turn_on):
-            if not turn_on:
-                if not os.path.exists(on_p):
-                    subprocess.run(["openrgb", "--save-profile", on_p], stderr=subprocess.DEVNULL)
-                subprocess.run(["openrgb", "--mode", "direct", "--color", "000000"], stderr=subprocess.DEVNULL)
-                if not os.path.exists(off_p):
-                    subprocess.run(["openrgb", "--save-profile", off_p], stderr=subprocess.DEVNULL)
+        state_p = f"{orb_dir}/prev_state.json"
+        on_p = f"{orb_dir}/on.orp"
+
+        def _bg_toggle(is_on):
+            if not is_on:
+                # Capture each device exact current Mode & Colors before turning off
+                try:
+                    out = subprocess.check_output(["openrgb", "--list-devices"], text=True, stderr=subprocess.DEVNULL, timeout=2.5)
+                    devs = []
+                    cur_id = None
+                    cur_mode = "Static"
+                    cur_cols = []
+                    for raw in out.splitlines():
+                        line = raw.strip()
+                        if line and line[0].isdigit() and ":" in line:
+                            if cur_id is not None:
+                                devs.append({"id": cur_id, "mode": cur_mode, "colors": cur_cols})
+                            cur_id = int(line.split(":", 1)[0])
+                            cur_mode = "Static"
+                            cur_cols = []
+                        elif line.startswith("Mode:"):
+                            m_part = line.split(":", 1)[1].strip()
+                            cur_mode = m_part.strip("[]").split("]")[0].replace("[", "").strip() or "Static"
+                        elif line.startswith("Colors:"):
+                            c_part = line.split(":", 1)[1].strip()
+                            cur_cols = [c.strip().lstrip("#") for c in c_part.split(",") if c.strip()]
+                    if cur_id is not None:
+                        devs.append({"id": cur_id, "mode": cur_mode, "colors": cur_cols})
+                    # Save state only if not already all-black
+                    if devs and not all(all(c == "000000" for c in d["colors"]) and d["colors"] for d in devs):
+                        open(state_p, "w").write(json.dumps(devs, indent=2))
+                except Exception:
+                    pass
+                subprocess.run(["openrgb", "--save-profile", on_p], stderr=subprocess.DEVNULL)
+                subprocess.run(["openrgb", "--mode", "static", "--color", "000000"], stderr=subprocess.DEVNULL)
             else:
-                if os.path.exists(on_p):
+                restored = False
+                if os.path.exists(state_p):
+                    try:
+                        devs = json.loads(open(state_p).read())
+                        for d in devs:
+                            cmd = ["openrgb", "-d", str(d["id"]), "--mode", d["mode"]]
+                            if d.get("colors"):
+                                cmd += ["--color", ",".join(d["colors"])]
+                            subprocess.run(cmd, stderr=subprocess.DEVNULL)
+                            restored = True
+                    except Exception:
+                        pass
+                if not restored and os.path.exists(on_p):
                     subprocess.run(["openrgb", "-p", on_p], stderr=subprocess.DEVNULL)
-                else:
+                    restored = True
+                if not restored:
                     hx = ACCENTS.get(self.cfg.get("accent", "Lavender"), ("", "#b4befe"))[1].lstrip("#")
                     subprocess.run(["openrgb", "--mode", "static", "--color", hx], stderr=subprocess.DEVNULL)
+
         import threading
-        threading.Thread(target=_bg_toggle, args=(self._rgb_cached_on,), daemon=True).start()
+        threading.Thread(target=_bg_toggle, args=(turn_on,), daemon=True).start()
 
     def make_overlay(self, title, ns, x, y):
         w = Gtk.Window(application=self, title=title, resizable=False)
