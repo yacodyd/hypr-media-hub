@@ -1162,3 +1162,7 @@ class Hub(Adw.Application):
             return
         self.toggle_bar_visibility()
 
+if __name__ == "__main__":
+    hidden = "--hidden" in sys.argv
+    app = Hub(hidden=hidden)
+    app.run([])
