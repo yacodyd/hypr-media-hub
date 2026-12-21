@@ -741,55 +741,78 @@ class Hub(Adw.Application):
         threading.Thread(target=_bg, daemon=True).start()
 
     def uninstall_hub(self, btn):
-        if not getattr(btn, "_confirm_uninst", False):
-            btn._confirm_uninst = True
+        if not getattr(self, "_uninstall_armed", False):
+            self._uninstall_armed = True
             btn.set_label("Confirm Uninstall?")
-            btn.add_css_class("pill-rec-live")
-            GLib.timeout_add(4000, lambda: (setattr(btn, "_confirm_uninst", False), btn.set_label("Uninstall"), btn.remove_css_class("pill-rec-live"), False)[3])
+            btn.add_css_class("chip-on")
+            def _disarm():
+                if getattr(self, "_uninstall_armed", False):
+                    self._uninstall_armed = False
+                    btn.set_label("Uninstall")
+                    btn.remove_css_class("chip-on")
+                return False
+            GLib.timeout_add_seconds(4, _disarm)
             return
 
-        # Stop replay buffer
+        # 1. Stop background replay buffer & remove PID file
         for pid in os.listdir("/proc"):
             if pid.isdigit():
                 try:
-                    args = open(f"/proc/{pid}/cmdline", "rb").read().decode(errors="ignore").split(chr(0))
-                    if args and "gpu-screen-recorder" in args[0] and "-r" in args:
+                    cmd = open(f"/proc/{pid}/cmdline", "rb").read().decode(errors="ignore")
+                    if "gpu-screen-recorder" in cmd and "-r" in cmd.split(chr(0)):
                         os.kill(int(pid), signal.SIGINT)
                 except Exception:
                     pass
-
-        # Remove binaries, data, desktop entry, and cache
-        for target in (
-            f"{HOME}/.local/bin/hypr-media-hub",
-            f"{HOME}/.local/bin/hypr-clip-save",
-            f"{HOME}/.local/bin/hypr-rec-toggle",
-            f"{HOME}/.local/share/hypr-media-hub",
-            f"{HOME}/.local/share/applications/hypr-media-hub.desktop",
-            f"{HOME}/.cache/media_hub_v2.json",
-        ):
+        for tmp_f in ("/tmp/hypr-media-hub.pid", "/tmp/hypr-clip-save.lock"):
             try:
-                if os.path.isdir(target):
-                    shutil.rmtree(target, ignore_errors=True)
-                elif os.path.exists(target):
-                    os.remove(target)
+                if os.path.exists(tmp_f):
+                    os.remove(tmp_f)
             except Exception:
                 pass
 
-        # Clean Hyprland / Caelestia config hooks
-        for cfg_f in (f"{HOME}/.config/caelestia/hypr-user.lua", f"{HOME}/.config/hypr/hyprland.conf"):
+        # 2. Remove installed binaries, desktop entry, icon, cache & data dir (handling read-only .git pack files)
+        def _rm_readonly(fn, path, _exc):
+            try:
+                os.chmod(path, 0o700)
+                fn(path)
+            except Exception:
+                pass
+
+        for fp in (
+            f"{HOME}/.local/bin/hypr-media-hub",
+            f"{HOME}/.local/bin/hypr-clip-save",
+            f"{HOME}/.local/bin/hypr-rec-toggle",
+            f"{HOME}/.local/share/applications/hypr-media-hub.desktop",
+            f"{HOME}/.local/share/icons/hicolor/scalable/apps/hypr-media-hub.svg",
+            STATE_FILE,
+            HYPR_INC,
+        ):
+            try:
+                if os.path.exists(fp):
+                    os.remove(fp)
+            except Exception:
+                pass
+
+        share_dir = f"{HOME}/.local/share/hypr-media-hub"
+        if os.path.exists(share_dir):
+            shutil.rmtree(share_dir, onerror=_rm_readonly)
+
+        # 3. Clean source/bind lines from Hyprland & Caelestia configs
+        for cfg_f in (f"{HOME}/.config/hypr/hyprland.conf", f"{HOME}/.config/caelestia/hypr-user.lua"):
             if os.path.exists(cfg_f):
                 try:
                     lines = [
                         l for l in open(cfg_f).readlines()
-                        if not any(k in l for k in ("hypr-media-hub", "hypr-clip-save", "hypr-rec-toggle", "media-huboverlay", "media-hubsettings"))
+                        if not any(k in l for k in ("hypr-media-hub", "hypr-clip-save", "hypr-rec-toggle", "media-hub-overlay", "media-hub-settings"))
                     ]
                     open(cfg_f, "w").writelines(lines)
                 except Exception:
                     pass
 
-        subprocess.Popen(["hyprctl", "reload"])
-        subprocess.Popen(["notify-send", "Hypr Media Hub", "Uninstalled cleanly."])
-        os._exit(0)
+        if IS_HYPR and shutil.which("hyprctl"):
+            subprocess.Popen(["hyprctl", "reload"])
+        notify("Hypr Media Hub uninstalled")
+        GLib.timeout_add(250, lambda: (self.quit(), os._exit(0), False)[2])
 
     def build_settings(self):
         w = self.make_overlay("Hub Settings", "media-hub-settings", self.cfg["sx"], self.cfg["sy"])
