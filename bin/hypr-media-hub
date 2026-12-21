@@ -383,8 +383,10 @@ class Hub(Adw.Application):
             open(HYPR_INC, "w").write(content)
             if reload_hypr and shutil.which("hyprctl"):
                 if os.path.exists(HYPR_INC):
-            try: os.remove(HYPR_INC)
-            except Exception: pass
+                    try:
+                        os.remove(HYPR_INC)
+                    except Exception:
+                        pass
         for cfg_f in (f"{HOME}/.config/hypr/hyprland.conf", f"{HOME}/.config/caelestia/hypr-user.lua"):
             if os.path.exists(cfg_f):
                 try:
