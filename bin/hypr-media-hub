@@ -551,6 +551,57 @@ class Hub(Adw.Application):
         import threading
         threading.Thread(target=_worker, daemon=True).start()
 
+    def uninstall_hub(self, btn):
+        if not getattr(btn, "_confirm_uninst", False):
+            btn._confirm_uninst = True
+            btn.set_label("Confirm Uninstall?")
+            btn.add_css_class("pill-rec-live")
+            GLib.timeout_add(4000, lambda: (setattr(btn, "_confirm_uninst", False), btn.set_label("Uninstall"), btn.remove_css_class("pill-rec-live"), False)[3])
+            return
+
+        # Stop replay buffer
+        for pid in os.listdir("/proc"):
+            if pid.isdigit():
+                try:
+                    args = open(f"/proc/{pid}/cmdline", "rb").read().decode(errors="ignore").split(" ")
+                    if args and "gpu-screen-recorder" in args[0] and "-r" in args:
+                        os.kill(int(pid), signal.SIGINT)
+                except Exception:
+                    pass
+
+        # Remove binaries, data, desktop entry, and cache
+        for target in (
+            f"{HOME}/.local/bin/hypr-media-hub",
+            f"{HOME}/.local/bin/hypr-clip-save",
+            f"{HOME}/.local/bin/hypr-rec-toggle",
+            f"{HOME}/.local/share/hypr-media-hub",
+            f"{HOME}/.local/share/applications/hypr-media-hub.desktop",
+            f"{HOME}/.cache/media_hub_v2.json",
+        ):
+            try:
+                if os.path.isdir(target):
+                    shutil.rmtree(target, ignore_errors=True)
+                elif os.path.exists(target):
+                    os.remove(target)
+            except Exception:
+                pass
+
+        # Clean Hyprland / Caelestia config hooks
+        for cfg_f in (f"{HOME}/.config/caelestia/hypr-user.lua", f"{HOME}/.config/hypr/hyprland.conf"):
+            if os.path.exists(cfg_f):
+                try:
+                    lines = [
+                        l for l in open(cfg_f).readlines()
+                        if not any(k in l for k in ("hypr-media-hub", "hypr-clip-save", "hypr-rec-toggle", "media-huboverlay", "media-hubsettings"))
+                    ]
+                    open(cfg_f, "w").writelines(lines)
+                except Exception:
+                    pass
+
+        subprocess.Popen(["hyprctl", "reload"])
+        subprocess.Popen(["notify-send", "Hypr Media Hub", "Uninstalled cleanly."])
+        os._exit(0)
+
     def build_settings(self):
         w = self.make_overlay("Hub Settings", "media-hub-settings", self.cfg["sx"], self.cfg["sy"])
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["panel"])
@@ -652,7 +703,9 @@ class Hub(Adw.Application):
         ub.connect("clicked", lambda b: self.check_for_updates(b))
         rb = Gtk.Button(label="Reset Positions", css_classes=["chip"], hexpand=True)
         rb.connect("clicked", lambda *_: self.reset_pos())
-        tr.append(ub); tr.append(rb)
+        unb = Gtk.Button(label="Uninstall", css_classes=["chip"], hexpand=True)
+        unb.connect("clicked", lambda b: self.uninstall_hub(b))
+        tr.append(ub); tr.append(rb); tr.append(unb)
         card.append(tr)
 
         w.set_child(card)
