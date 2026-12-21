@@ -13,7 +13,7 @@ for _lib in ("libgtk4-layer-shell.so", "libgtk4-layer-shell.so.0", ctypes.util.f
 import cairo, gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Gtk, Adw, Gdk, GLib
+from gi.repository import Gtk, Adw, Gdk, GLib, Gio
 if _has_ls:
     try:
         gi.require_version("Gtk4LayerShell", "1.0")
@@ -47,6 +47,15 @@ USE_LS = bool(LS and LS.is_supported())
 HYPR_INC = os.path.expanduser("~/.config/hypr/hypr-media-hub.conf")
 
 def notify(msg):
+    app = Gio.Application.get_default()
+    if app is not None:
+        try:
+            n = Gio.Notification.new("Hypr Media Hub")
+            n.set_body(msg)
+            app.send_notification("hmh-msg", n)
+            return
+        except Exception:
+            pass
     if shutil.which("notify-send"):
         subprocess.Popen(["notify-send", "Hypr Media Hub", msg])
 
