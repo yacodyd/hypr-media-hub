@@ -1199,7 +1199,7 @@ class Hub(Adw.Application):
         body.append(cr)
 
         for lbl, key, fn in [
-            ("Include Mic in Clips", "mic", lambda st: (self.cfg.update({"mic": st}), self.save_cfg(), self.restart_buf())),
+            ("Include Mic in Clips & Recordings", "mic", lambda st: (self.cfg.update({"mic": st}), self.save_cfg(), self.restart_buf())),
             ("Stats HUD Click-Through", "clickthrough", lambda st: (self.cfg.update({"clickthrough": st}), self.save_cfg(), self.apply_ct())),
             ("Automatically open stats when gaming", "auto_stats_game", lambda st: (self.cfg.update({"auto_stats_game": st}), self.save_cfg())),
             ("Pause Update Notifications", "pause_update_notif", lambda st: (self.cfg.update({"pause_update_notif": st}), self.save_cfg())),
@@ -1545,7 +1545,7 @@ class Hub(Adw.Application):
         if shutil.which("gpu-screen-recorder") or has_fp:
             gsr = ["gpu-screen-recorder"] if shutil.which("gpu-screen-recorder") else ["flatpak", "run", "com.dec05eba.gpu_screen_recorder"]
             portal_args = ["-restore-portal-session", "yes"] if mon == "portal" else []
-            p = subprocess.Popen(gsr + ["-w", mon] + portal_args + ["-f", "60", "-a", "default_output", "-c", "mp4", "-o", out], stderr=subprocess.PIPE, text=True)
+            p = subprocess.Popen(gsr + ["-w", mon] + portal_args + ["-f", "60", "-a", self._audio_arg(), "-c", "mp4", "-o", out], stderr=subprocess.PIPE, text=True)
             time.sleep(0.35)
             if p.poll() is not None:
                 # Retry with portal or without audio if hardware/audio device failed

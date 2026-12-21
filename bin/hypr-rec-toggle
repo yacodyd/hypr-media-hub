@@ -45,7 +45,7 @@ else:
     if shutil.which("gpu-screen-recorder") or has_flatpak_gsr:
         gsr_cmd = ["gpu-screen-recorder"] if shutil.which("gpu-screen-recorder") else ["flatpak", "run", "com.dec05eba.gpu_screen_recorder"]
         p_args = ["-restore-portal-session", "yes"] if mon == "portal" else []
-        subprocess.Popen(gsr_cmd + ["-w", mon] + p_args + ["-f", "60", "-a", "default_output", "-c", "mp4", "-o", out])
+        subprocess.Popen(gsr_cmd + ["-w", mon] + p_args + ["-f", "60", "-a", ("default_output|default_input" if (json.load(open(os.path.expanduser("~/.cache/media_hub_v2.json"))).get("mic",False) and subprocess.run(["pactl","get-default-source"],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True).stdout.strip() and "monitor" not in subprocess.run(["pactl","get-default-source"],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True).stdout.lower()) else "default_output"), "-c", "mp4", "-o", out])
     elif shutil.which("wf-recorder"):
         wf_cmd = ["wf-recorder", "-a", "-f", out]
         if mon != "screen":
