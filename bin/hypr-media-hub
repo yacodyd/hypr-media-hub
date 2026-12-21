@@ -332,12 +332,10 @@ class Hub(Adw.Application):
 
     def attach_drag(self, widget, win, kx, ky):
         g = Gtk.GestureDrag()
-        st = [0.0, 0.0]
-        g.connect("drag-begin", lambda *_: st.__setitem__(0, self.cfg[kx]) or st.__setitem__(1, self.cfg[ky]))
         def _upd(_, dx, dy):
             ww = win.get_width() or 320
             wh = win.get_height() or 56
-            nx, ny = self.clamp_xy(st[0] + dx, st[1] + dy, ww, wh)
+            nx, ny = self.clamp_xy(self.cfg[kx] + dx, self.cfg[ky] + dy, ww, wh)
             self.cfg[kx], self.cfg[ky] = nx, ny
             LS.set_margin(win, LS.Edge.LEFT, int(round(nx)))
             LS.set_margin(win, LS.Edge.TOP, int(round(ny)))
