@@ -105,7 +105,7 @@ def install_recommended_in_terminal(pkg_key):
             "echo; read -r -p 'gpu-screen-recorder cannot be installed on your device. Would you like to install wf-recorder instead? [Y/n]: ' ans_wf; "
             "if [[ ! $ans_wf =~ ^[Nn]$ ]]; then "
             "if command -v pacman >/dev/null; then sudo pacman -S --needed wf-recorder; "
-            "elif command -v dnf >/dev/null; then sudo dnf install -y wf-recorder; "
+            "elif command -v dnf >/dev/null; then sudo dnf install -y https://rpmfusion.org(rpm -E %fedora).noarch.rpm && sudo dnf install -y wf-recorder; "
             "elif command -v apt >/dev/null; then sudo apt install -y wf-recorder; "
             "elif command -v zypper >/dev/null; then sudo zypper install -y wf-recorder; "
             "elif command -v xbps-install >/dev/null; then sudo xbps-install -Sy wf-recorder; fi; "
@@ -606,6 +606,45 @@ class Hub(Adw.Application):
                     subprocess.run(["hyprctl", "keyword", "unbind", f"{m}, {key}"], stderr=subprocess.DEVNULL)
                     subprocess.run(["hyprctl", "keyword", "bind", f"{m}, {key}, exec, {cmd}"], stderr=subprocess.DEVNULL)
 
+    def _sync_sway_config(self, reload_sway=False):
+        if not IS_SWAY:
+            return
+        sway_cfg = os.path.expanduser("~/.config/sway/config")
+        if not os.path.exists(sway_cfg):
+            return
+        def _to_sway_bind(b_str):
+            pts = [x.strip().upper() for x in b_str.split("+") if x.strip()]
+            if not pts:
+                return ""
+            key = pts[-1].lower()
+            mods = []
+            for m in pts[:-1]:
+                if m in ("SUPER", "META"): mods.append("Mod4")
+                elif m in ("CTRL", "CONTROL"): mods.append("Control")
+                elif m == "ALT": mods.append("Mod1")
+                elif m == "SHIFT": mods.append("Shift")
+            return "+".join(mods + [key])
+
+        b_bar = _to_sway_bind(self.cfg.get("shortcut", "SUPER + G"))
+        b_clip = _to_sway_bind(self.cfg.get("clip_shortcut", "SUPER + ALT + G"))
+        b_rec = _to_sway_bind(self.cfg.get("rec_shortcut", "SUPER + ALT + R"))
+
+        lines = [
+            l for l in open(sway_cfg).readlines()
+            if not any(k in l for k in ("hypr-media-hub", "hypr-clip-save", "hypr-rec-toggle"))
+        ]
+        nl = chr(10)
+        lines.append(f"exec {HOME}/.local/bin/hypr-media-hub --hidden" + nl)
+        if b_bar:
+            lines.append(f"bindsym {b_bar} exec {HOME}/.local/bin/hypr-media-hub" + nl)
+        if b_clip:
+            lines.append(f"bindsym {b_clip} exec {HOME}/.local/bin/hypr-clip-save" + nl)
+        if b_rec:
+            lines.append(f"bindsym {b_rec} exec {HOME}/.local/bin/hypr-rec-toggle" + nl)
+        open(sway_cfg, "w").writelines(lines)
+        if reload_sway and shutil.which("swaymsg"):
+            subprocess.Popen(["swaymsg", "reload"])
+
     def _sync_gnome_shortcuts(self):
         if not (IS_GNOME and shutil.which("gsettings")):
             return
@@ -658,8 +697,11 @@ class Hub(Adw.Application):
         if btn:
             btn.set_label(new_bind)
 
+        if IS_SWAY:
+            self._sync_sway_config(reload_sway=True)
+            return
         if IS_GNOME:
-            self._sync_gnome_shortcuts()
+            self._sync_gnome_shortcuts(); self._sync_sway_config(reload_sway=True)
             return
         if not (IS_HYPR and shutil.which("hyprctl")):
             return
@@ -1163,9 +1205,9 @@ class Hub(Adw.Application):
             rev.set_child(pbox)
             body.append(rev)
 
-        if IS_HYPR or IS_GNOME:
+        if IS_HYPR or IS_SWAY or IS_GNOME:
             body.append(Gtk.Label(label="SHORTCUTS", css_classes=["sec"], halign=Gtk.Align.START))
-        if IS_HYPR or IS_GNOME:
+        if IS_HYPR or IS_SWAY or IS_GNOME:
             for lbl_txt, kind, cfg_k, d_val in [
                 ("Toggle Bar", "bar", "shortcut", "SUPER + G"),
                 ("Save Clip", "clip", "clip_shortcut", "SUPER + ALT + G"),
